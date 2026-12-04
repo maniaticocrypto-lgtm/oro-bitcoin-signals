@@ -1,29 +1,33 @@
-# ORO & BITCOIN SIGNALS - V3 DATA FEED FIX
+# ORO & BITCOIN SIGNALS - V4 UNIFIED SIGNAL EXPLANATION
+
+## WHAT CHANGED
+The separate Indicator Dashboard is removed. The existing Signal Explanation now combines a concise BUY/SELL/WAIT reason with market trend, momentum, relative volatility, market structure and risk-to-reward ratios. The existing dark/gold design, price feed, asset/timeframe choices, signal history and PWA are retained. Existing history remains in the same local storage key.
+
+The V3 quote parser, closed-candle parser, indicator calculations, six possible votes, 90% confluence rule and ATR-based entry/SL/TP calculations are unchanged. The V4 descriptive context does not change the votes or create additional trade signals. The displayed confluence score is not a win probability.
+
+## HOW TO READ THE NEW CONTEXT
+- MARKET TREND: EMA 20 versus EMA 50. Sideways/neutral when their separation is no more than 0.25 ATR; the details explain the EMA relationships, including the last closed price versus EMA 20 and EMA 200 when available.
+- MOMENTUM: strong directional momentum when the existing RSI and MACD votes agree; moderate when one is directional and the other neutral without extreme RSI; otherwise weak/mixed. RSI above 70 or below 30 is shown explicitly. These are descriptive rules, not calibrated probabilities.
+- VOLATILITY: current ATR 14 divided by the last close, relative to the median of the previous 20 such readings. LOW below 0.80x; HIGH above 1.25x; otherwise NORMAL. Unclassified if a usable baseline is unavailable. This is relative to the selected asset/timeframe, not an absolute risk measure.
+- MARKET STRUCTURE: compares the last two confirmed swing highs and lows within the last 60 closed candles. Each swing requires two bars on either side; ties use the rightmost qualifying extreme. Higher highs and higher lows = bullish; lower highs and lower lows = bearish; other combinations = ranging/mixed. If there are too few confirmed swings the structure is unconfirmed, not guessed.
+- RISK-TO-REWARD: each target distance divided by the stop distance, based on the displayed reference entry and levels, before spread, fees and slippage. Ratios are hidden when there is no active setup, when data is stale/closed/unavailable, or when displayed level precision does not permit a meaningful ratio.
+- RECENT DATA indicates the quote and closed candles passed V3 freshness checks at analysis. HISTORICAL means context is not an active trade setup; UNAVAILABLE means valid analysis could not be completed. The vote coverage and last closed candle timestamp remain visible. EMA 200 is not counted when fewer than 200 closed bars are available.
 
 ## TEST LOCALLY BEFORE DEPLOYING (WINDOWS)
-1. Extract the ZIP into its own folder.
+1. Extract this ZIP into a separate folder, keeping your working V3 files as a backup.
 2. Open that folder in File Explorer, click the address bar, type `cmd` and press Enter.
 3. Run `python -m http.server 8766 --bind 127.0.0.1`.
-4. Open `http://127.0.0.1:8766/` in Chrome or Edge. Keep the command window open during the test.
-5. Select GOLD and BITCOIN, then M5 and H1. Check that MARKET PRICE and the quote timestamp populate, and that RSI, MACD and other available indicators populate. A WAIT result can be valid. A closed market shows the last mid quote and blocks active trade levels.
-6. If a feed fails, the status and explanation identify whether the quote or candles failed. Do not deploy until the actual feed is verified on your connection. Stop the local server with Ctrl+C.
+4. Open `http://127.0.0.1:8766/` in Chrome or Edge. Keep the command window open.
+5. Verify MARKET PRICE and quote state/timestamp for GOLD and BITCOIN, then switch timeframes. Confirm the new SIGNAL EXPLANATION fields populate and the old INDICATOR DASHBOARD is gone. A WAIT result is valid; it must not show active trade levels or R:R values. A closed market may show its last indicative quote and historical context.
+6. Check the footer says V4. Stop the local server with Ctrl+C when finished.
 
-## UPDATE ON GITHUB PAGES (ONLY AFTER LOCAL VERIFICATION)
-1. Open your `oro-bitcoin-signals` repository on GitHub.
-2. Upload the seven extracted files directly to the repository root (not the ZIP or its containing folder) and commit them, replacing files with the same names.
-3. Once GitHub Pages has published the commit, open the website in Chrome, refresh, then close and reopen the installed PWA. Check the footer shows V3. If it is still V2, refresh the website again after the service worker updates.
-
-## CHANGES FROM V2
-- Corrects biquote's response parsing: `bars`, `openTime`, `isOpen`, `mid`, `bid`, `ask`, `timestamp`, `marketState`, `stale`, `quoteAgeSeconds`.
-- Uses the positive mid quote or bid/ask midpoint, never the zero CFD `last` value. Fetches quote and candles independently. Allows the provider's last known quote to be displayed with its actual state/time, but never treats stale or closed-market data as a new trade setup.
-- Sorts candles oldest first, rejects duplicates, invalid/future bars and the unfinished candle. Requires 60 valid closed candles. Uses a true EMA 200 only when at least 200 are available; otherwise displays N/A. Some biquote rolling windows contain fewer than 200 bars.
-- Calculates chronological EMA and MACD series, Wilder RSI and ATR. Keeps the 90% confluence threshold and the original ATR level multipliers. Neutral votes are included in the denominator; only available indicators vote (5 or 6 factors). A 90% threshold with 5 or 6 factors requires all available factors to agree. The score is not a win probability.
-- WAIT shows no actionable entry, stop or targets. Signals are blocked when quote freshness cannot be verified or the last closed bar is more than two selected intervals old. The reference entry is the last closed candle price, not the execution quote. Quote freshness expires after five minutes; a new update is required.
-- The UPDATE button, initial page open and asset/timeframe selection fetch data. No periodic background network refresh, no automated execution and no broker login.
-- Includes timeout/error messages, cancellation of obsolete requests on selection changes, resilient local history and a V3 network-first PWA shell cache. CSS and original layout are preserved; a small quote state/time line and confluence coverage label are added.
+## UPDATE ON GITHUB PAGES (AFTER LOCAL VERIFICATION)
+1. Open the `oro-bitcoin-signals` repository on GitHub.
+2. Upload the seven extracted files directly to the repository root (not the ZIP or its containing folder) and commit them, replacing matching filenames.
+3. Once GitHub Pages publishes the commit, open the website in Chrome, refresh, then close and reopen the installed PWA. Check the footer shows V4. The service worker uses a new V4 cache and versioned CSS/JS URLs. If the old version remains, refresh the website again after the service worker updates.
 
 ## TEST STATUS
-JavaScript syntax checks passed. Automated Node.js tests using a mocked DOM and synthetic responses matching the documented API passed for both symbols, all seven timeframes, BUY/SELL/WAIT calculations, price/candle errors, stale/closed data, missing EMA 200, quote expiry, malformed local history, and rapid asset switching. Live API requests could not be verified from the development environment; a real browser/PWA integration check on your own connection is still required. No synthetic prices are included in the deployed app.
+JavaScript syntax checks passed. V3 quote parsing and analysis source was compared directly with V4 and is unchanged. Browser DOM tests in Chromium with inline app files and mocked quote/candle responses passed 42 combinations: both assets, all seven timeframes, BUY/SELL/WAIT. Additional checks passed for risk-to-reward arithmetic, bullish/bearish structure, normal/high volatility, stale and closed quotes, failed quote/candle requests, insufficient history, missing EMA 200, quote expiry, local history behavior and responsive widths of 320, 360, 390 and 768 px. A mobile rendering was visually inspected. Browser navigation to the local server was blocked by the test environment, so end-to-end live feed, installed service-worker behavior and deployment remain to be verified on your own connection. Mock market data is not included in the application.
 
 ## DATA / RISK
-Source documentation: https://biquote.io/docs/ . Provider data is indicative, may be delayed, unavailable or different from Exness, and may have limited historical coverage. Confirm all prices and levels in your broker terminal and test on demo. Analysis only; no guaranteed results.
+The Biquote feed and endpoints remain the same as V3. Provider data is indicative, may be delayed or different from your broker, and may have limited historical coverage. Confirm prices and levels in your own broker terminal. The app is analysis-only, not an automated trading system. It does not guarantee returns. Manual UPDATE, initial page load and asset/timeframe selection request data; no background polling was added.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080a0d"><meta name="description" content="GOLD AND BITCOIN TECHNICAL SIGNAL ASSISTANT">
-  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=4">
   <title>ORO & BITCOIN SIGNALS</title>
 </head>
 <body>
@@ -20,10 +20,25 @@
       <div class="price-line"><span>MARKET PRICE</span><strong id="price">--</strong></div><p id="price-state" class="muted">WAITING FOR QUOTE</p>
       <div class="levels"><div><span>ENTRY</span><b id="entry">--</b></div><div><span>STOP LOSS</span><b id="sl">--</b></div><div><span>TAKE PROFIT 1</span><b id="tp1">--</b></div><div><span>TAKE PROFIT 2</span><b id="tp2">--</b></div><div><span>TAKE PROFIT 3</span><b id="tp3">--</b></div></div>
     </section>
-    <section class="panel"><div class="section-title"><h3>SIGNAL EXPLANATION</h3><span id="trend-tag" class="tag">WAITING FOR DATA</span></div><p id="explanation" class="explanation">THE APP WILL EXPLAIN THE TREND, MOMENTUM, AND INDICATOR AGREEMENT AFTER THE MARKET DATA LOADS.</p><ul id="reasons" class="reasons"><li>NO ANALYSIS YET.</li></ul></section>
-    <section class="panel"><div class="section-title"><h3>INDICATOR DASHBOARD</h3><span id="updated" class="muted">NOT UPDATED</span></div><div class="indicators"><div><span>EMA 20 / 50 / 200</span><b id="ema">--</b></div><div><span>RSI 14</span><b id="rsi">--</b></div><div><span>MACD</span><b id="macd">--</b></div><div><span>ATR 14</span><b id="atr">--</b></div><div><span>PRICE ACTION</span><b id="candle">--</b></div></div></section>
+    <section class="panel analysis-panel" aria-labelledby="analysis-title">
+      <div class="section-title"><h3 id="analysis-title">SIGNAL EXPLANATION</h3><span id="context-state" class="tag">WAITING FOR DATA</span></div>
+      <p id="explanation" class="explanation" aria-live="polite">ANALYZING THE MARKET...</p>
+      <dl class="market-context">
+        <div><dt>MARKET TREND</dt><dd id="trend-value" class="context-value">--</dd><dd id="trend-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
+        <div><dt>MOMENTUM</dt><dd id="momentum-value" class="context-value">--</dd><dd id="momentum-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
+        <div><dt>VOLATILITY</dt><dd id="volatility-value" class="context-value">--</dd><dd id="volatility-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
+        <div><dt>MARKET STRUCTURE</dt><dd id="structure-value" class="context-value">--</dd><dd id="structure-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
+      </dl>
+      <div class="risk-reward">
+        <div class="risk-head"><h4>RISK-TO-REWARD</h4><span id="rr-state">NO ACTIVE SETUP</span></div>
+        <div id="rr-grid" class="rr-grid" hidden><div><span>TP1</span><b id="rr1">--</b></div><div><span>TP2</span><b id="rr2">--</b></div><div><span>TP3</span><b id="rr3">--</b></div></div>
+        <p id="rr-note" class="muted" hidden>REFERENCE ENTRY TO TARGET VS. STOP DISTANCE. BEFORE SPREAD, FEES AND SLIPPAGE.</p>
+      </div>
+      <p id="coverage" class="analysis-note muted">NO ANALYSIS YET.</p>
+      <p id="updated" class="analysis-note muted">NOT UPDATED</p>
+    </section>
     <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button">CLEAR</button></div><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
-    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V3 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
+    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V4 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
   </main>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body></html>

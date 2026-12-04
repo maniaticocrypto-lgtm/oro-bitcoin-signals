@@ -129,34 +129,107 @@ async function getJson(path, parentSignal) {
 }
 function setSignal(action) { text('signal',action); $('signal').className=action==='BUY'?'buy':action==='SELL'?'sell':'wait'; }
 function clearLevels() { for(const id of ['entry','sl','tp1','tp2','tp3']) text(id,'--'); }
-function reasons(items) { const root=$('reasons'); root.replaceChildren(); for(const value of items) { const li=document.createElement('li'); li.textContent=value; root.append(li); } }
+// V4 context is descriptive only. It does not add votes or alter analyze().
+const CONTEXT_KEYS=['trend','momentum','volatility','structure'];
+function contextField(key,value,detail,tone='') {
+  text(`${key}-value`,value); text(`${key}-detail`,detail);
+  $(`${key}-value`).className=`context-value${tone?' '+tone:''}`;
+}
+function setContextState(label,tone='') {
+  text('context-state',label); $('context-state').className=`tag${tone?' '+tone:''}`;
+}
+function clearRiskReward() {
+  text('rr-state','NO ACTIVE SETUP');
+  $('rr-grid').hidden=true; $('rr-note').hidden=true;
+  for(const id of ['rr1','rr2','rr3']) text(id,'--');
+}
+function renderRiskReward(levels) {
+  clearRiskReward();
+  // Calculate against displayed two-decimal reference levels, not a broker fill.
+  const rounded=n=>Number(fmt(n).replace(/,/g,''));
+  const entry=rounded(levels.entry), risk=Math.abs(entry-rounded(levels.sl));
+  if(!positive(risk)) {text('rr-state','NOT AVAILABLE AT DISPLAY PRECISION');return;}
+  const rewards=['tp1','tp2','tp3'].map(key=>Math.abs(rounded(levels[key])-entry));
+  if(!rewards.every(positive)) {text('rr-state','NOT AVAILABLE AT DISPLAY PRECISION');return;}
+  rewards.forEach((reward,i)=>text(`rr${i+1}`,`1:${(reward/risk).toFixed(2)}`));
+  text('rr-state','REFERENCE RATIOS'); $('rr-grid').hidden=false; $('rr-note').hidden=false;
+}
+function clearContext(detail='AWAITING CLOSED CANDLES.') {
+  for(const key of CONTEXT_KEYS) contextField(key,'--',detail);
+  text('coverage','NO ANALYSIS YET.'); text('updated','NOT UPDATED'); clearRiskReward();
+}
 function resetView() {
   clearTimeout(expiryTimer); expiryTimer=null;
   setSignal('WAIT'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('price','--'); text('price-state','FETCHING QUOTE...'); clearLevels();
-  text('status','FETCHING MARKET DATA AND CALCULATING INDICATORS...'); text('trend-tag','WAITING FOR DATA'); text('explanation','ANALYZING THE MARKET...'); reasons(['FETCHING CLOSED CANDLES.']);
-  for(const id of ['ema','rsi','macd','atr','candle']) text(id,'--'); text('updated','NOT UPDATED');
+  text('status','FETCHING MARKET DATA AND CALCULATING INDICATORS...'); setContextState('WAITING FOR DATA'); text('explanation','ANALYZING THE MARKET...'); clearContext();
 }
 function quoteLabel(q) {
   return `${q.fresh?'RECENT MID QUOTE':q.state==='closed'?'MARKET CLOSED / LAST MID QUOTE':'STALE OR UNVERIFIED MID QUOTE'} | BIQUOTE | ${stamp(q.time)}`;
 }
 function renderQuote(q) { text('price',fmt(q.price)); text('price-state',quoteLabel(q)); }
-function renderIndicators(a,c) {
-  text('score',`${a.score}%`); text('score-label',`${a.total} FACTORS AVAILABLE*`);
-  text('trend-tag',a.e20>a.e50?'BULLISH EMA TREND':a.e20<a.e50?'BEARISH EMA TREND':'NEUTRAL EMA TREND');
-  text('ema',`20: ${fmt(a.e20)} / 50: ${fmt(a.e50)} / 200: ${a.e200===null?'N/A':fmt(a.e200)}`);
-  text('rsi',a.rv.toFixed(1)); text('macd',`${a.macd>a.signal?'BULLISH':a.macd<a.signal?'BEARISH':'NEUTRAL'} / ${fmt(a.macd)}`);
-  text('atr',fmt(a.av)); text('candle',a.candle);
-  text('updated',`${c.length} CLOSED BARS | LAST OPEN ${stamp(c.at(-1).time)}`);
-  reasons([...a.why,`AGREEMENT: ${a.bull} BULLISH / ${a.bear} BEARISH / ${a.neutral} NEUTRAL. ${a.total}/6 FACTORS AVAILABLE.`]);
+function relation(a,b) {return a>b?'ABOVE':a<b?'BELOW':'AT';}
+function directionWord(d) {return d>0?'BULLISH':d<0?'BEARISH':'NEUTRAL';}
+function directionTone(d) {return d>0?'buy':d<0?'sell':'wait';}
+function describeStructure(c) {
+  // Confirmed pivots: 2 bars on each side, last 60 closed bars only.
+  // For adjacent equal extremes, use the rightmost bar rather than losing the pivot.
+  const recent=c.slice(-60), highs=[], lows=[];
+  for(let i=2;i<recent.length-2;i++) {
+    const x=recent[i], left=recent.slice(i-2,i), right=recent.slice(i+1,i+3);
+    if(left.every(b=>x.high>=b.high)&&right.every(b=>x.high>b.high)) highs.push(x.high);
+    if(left.every(b=>x.low<=b.low)&&right.every(b=>x.low<b.low)) lows.push(x.low);
+  }
+  if(highs.length<2||lows.length<2) return {value:'UNCONFIRMED',detail:'NEED TWO CONFIRMED SWING HIGHS AND LOWS.',tone:'wait'};
+  const h=Math.sign(highs.at(-1)-highs.at(-2)), l=Math.sign(lows.at(-1)-lows.at(-2));
+  const detail=`${h>0?'HIGHER HIGH':h<0?'LOWER HIGH':'EQUAL HIGH'} / ${l>0?'HIGHER LOW':l<0?'LOWER LOW':'EQUAL LOW'}.`;
+  return h>0&&l>0?{value:'BULLISH',detail,tone:'buy'}:h<0&&l<0?{value:'BEARISH',detail,tone:'sell'}:{value:'RANGING / MIXED',detail,tone:'wait'};
 }
-function scheduleExpiry(q,id) {
+function describeVolatility(a,c) {
+  // Compare ATR as a percentage of close against its previous 20 readings.
+  // The latest reading is excluded from the baseline.
+  const baseline=[];
+  for(let end=c.length-20;end<c.length;end++) {
+    const value=atr(c.slice(0,end))/c[end-1].close;
+    if(Number.isFinite(value)&&value>=0) baseline.push(value);
+  }
+  baseline.sort((x,y)=>x-y);
+  const median=baseline.length===20?(baseline[9]+baseline[10])/2:NaN;
+  const ratio=positive(median)?(a.av/c.at(-1).close)/median:NaN;
+  if(!Number.isFinite(ratio)) return {value:'UNCLASSIFIED',detail:'RECENT ATR BASELINE IS UNAVAILABLE.',tone:'wait'};
+  return {value:ratio<0.8?'LOW':ratio>1.25?'HIGH':'NORMAL',detail:`${ratio.toFixed(2)}X RECENT ATR% BASELINE.`,tone:ratio>1.25?'wait':''};
+}
+function renderAnalysis(a,c,tf) {
+  text('score',`${a.score}%`); text('score-label',`${a.total} FACTORS AVAILABLE*`);
+  const last=c.at(-1), trend=Math.sign(a.e20-a.e50);
+  const sideways=Math.abs(a.e20-a.e50)<=a.av*0.25;
+  const trendDetail=`${sideways?'EMA 20/50 CLOSE TOGETHER.':`EMA 20 ${relation(a.e20,a.e50)} EMA 50.`} CLOSE ${relation(last.close,a.e20)} EMA 20${a.e200===null?'.':`; ${relation(last.close,a.e200)} EMA 200.`}`;
+  contextField('trend',sideways?'SIDEWAYS / NEUTRAL':directionWord(trend),trendDetail,sideways?'wait':directionTone(trend));
+  const rsiDirection=a.rv>=52&&a.rv<=70?1:a.rv<=48&&a.rv>=30?-1:0;
+  const macdDirection=Math.sign(a.macd-a.signal), extreme=a.rv>70||a.rv<30;
+  let momentum='WEAK / MIXED', momentumTone='wait';
+  if(rsiDirection&&rsiDirection===macdDirection) {momentum=`STRONG ${directionWord(rsiDirection)}`;momentumTone=directionTone(rsiDirection);}
+  else if(!extreme&&Boolean(rsiDirection)!==Boolean(macdDirection)) {const d=rsiDirection||macdDirection;momentum=`MODERATE ${directionWord(d)}`;momentumTone=directionTone(d);}
+  const rsiLabel=a.rv>70?'OVERBOUGHT':a.rv<30?'OVERSOLD':directionWord(rsiDirection);
+  contextField('momentum',momentum,`RSI ${a.rv.toFixed(1)} (${rsiLabel}). MACD ${directionWord(macdDirection)}.`,momentumTone);
+  const vol=describeVolatility(a,c); contextField('volatility',vol.value,vol.detail,vol.tone);
+  const structure=describeStructure(c); contextField('structure',structure.value,`${structure.detail} LAST CANDLE: ${a.candle.replace(' CANDLE','')}.`,structure.tone);
+  text('coverage',`${a.bull} BULLISH / ${a.bear} BEARISH / ${a.neutral} NEUTRAL. ${a.total}/6 VOTES AVAILABLE.${a.e200===null?` EMA 200 NOT AVAILABLE (${c.length}/200 BARS).`:''} CONTEXT LABELS DO NOT ADD VOTES.`);
+  text('updated',`${c.length} CLOSED BARS | LAST CLOSE ${stamp(last.time+INTERVALS[tf])}`);
+}
+function scheduleExpiry(q,id,hasAnalysis=false) {
   if (!q.fresh) return;
   const invalidate=()=>{
     if(id!==requestId) return;
     q.fresh=false;
-    renderQuote(q); setSignal('WAIT'); clearLevels();
-    text('status','QUOTE EXPIRED. PRESS UPDATE FOR A NEW ANALYSIS.');
-    text('explanation','LAST TECHNICAL ANALYSIS IS HISTORICAL. NO ACTIVE SETUP WITHOUT A FRESH QUOTE.');
+    renderQuote(q); setSignal('WAIT'); clearLevels(); clearRiskReward();
+    setContextState(hasAnalysis?'HISTORICAL':'UNAVAILABLE','wait');
+    if(hasAnalysis) {
+      text('status','QUOTE EXPIRED. PRESS UPDATE FOR A NEW ANALYSIS.');
+      text('explanation','WAIT: THE LAST TECHNICAL ANALYSIS IS HISTORICAL. A FRESH QUOTE IS REQUIRED FOR AN ACTIVE SETUP.');
+    } else {
+      // Keep the candle error visible when no valid analysis ever existed.
+      text('coverage','QUOTE EXPIRED. PRESS UPDATE TO RETRY BOTH DATA SOURCES.');
+    }
   };
   expiryTimer=setTimeout(invalidate,Math.max(0,q.validUntil-Date.now())+50);
 }
@@ -188,31 +261,33 @@ async function update() {
       const cause=br.status==='rejected'?br.reason.message:`ONLY ${c.length} CLOSED CANDLES; 60 REQUIRED`;
       text('status',`ANALYSIS UNAVAILABLE: ${cause}.`);
       text('explanation',q?'PRICE RECEIVED. NOT ENOUGH VALID CANDLE DATA TO ANALYZE.':`NO VALID ANALYSIS. QUOTE: ${qr.reason.message}.`);
-      reasons([`CANDLES: ${cause}.`,q?'QUOTE RECEIVED.':`QUOTE: ${qr.reason.message}.`]);
+      setContextState('UNAVAILABLE','wait'); clearContext('INSUFFICIENT VALID DATA.');
+      text('coverage',`CANDLES: ${cause}. ${q?'QUOTE RECEIVED.':`QUOTE: ${qr.reason.message}.`}`);
       if(q) scheduleExpiry(q,id);
       return;
     }
-    const a=analyze(c); renderIndicators(a,c);
+    const a=analyze(c); renderAnalysis(a,c,tf);
     const candleAge=Date.now()-(last.time+INTERVALS[tf]);
     const candlesFresh=candleAge>=0&&candleAge<=INTERVALS[tf]*2;
     const block=!q?`QUOTE UNAVAILABLE: ${qr.reason.message}`:!q.fresh?(q.state==='closed'?'MARKET CLOSED':'QUOTE STALE OR UNVERIFIED'):!candlesFresh?'LATEST CLOSED CANDLE IS TOO OLD':null;
     const action=block?'WAIT':a.action;
-    setSignal(action);
+    setSignal(action); setContextState(block?'HISTORICAL':'RECENT DATA',block?'wait':'');
     if(block) {
       text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);
-      text('explanation','INDICATORS ARE SHOWN FOR REFERENCE. ENTRY, STOP LOSS AND TARGETS ARE BLOCKED UNTIL BOTH DATA SOURCES ARE FRESH.');
+      text('explanation',`WAIT: ${block}. THE CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);
     } else if(action==='WAIT') {
       text('status','NO HIGH-CONFLUENCE SETUP. WAIT FOR CLEARER CONDITIONS.');
-      text('explanation',`INDICATORS DO NOT MEET THE 90% AGREEMENT RULE. ${a.bull} BULLISH, ${a.bear} BEARISH, ${a.neutral} NEUTRAL. NO ACTIVE LEVELS.`);
+      text('explanation',a.score<90?'WAIT: THE AVAILABLE FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO ACTIVE SETUP.':'WAIT: THE SETUP DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO ACTIVE SETUP.');
     } else {
       for(const [key,value] of Object.entries(a.levels)) text(key,fmt(value));
+      renderRiskReward(a.levels);
       text('status','SIGNAL CONDITIONS MET. REVIEW THE LEVELS BEFORE TRADING.');
-      text('explanation',`${action} TECHNICAL SETUP BASED ON ${a.total} AVAILABLE FACTORS AND CLOSED CANDLES. ENTRY IS THE LAST CLOSED CANDLE PRICE, NOT A LIVE EXECUTION PRICE. NOT A GUARANTEE.`);
+      text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} AVAILABLE FACTORS SUPPORT THIS DIRECTION. THE ENTRY IS THE LAST CLOSED CANDLE PRICE, NOT A LIVE EXECUTION PRICE.`);
     }
     if(!block) saveHistory(asset,tf,action,a.score,q.price);
-    if(q) scheduleExpiry(q,id);
+    if(q) scheduleExpiry(q,id,true);
   } catch(e) {
-    if(current()) {setSignal('WAIT'); clearLevels(); text('status',`ANALYSIS ERROR: ${e.message}`); text('explanation','NO ACTIVE SETUP GENERATED. PRESS UPDATE TO RETRY.');}
+    if(current()) {setSignal('WAIT'); clearLevels(); clearContext('ANALYSIS UNAVAILABLE.'); setContextState('UNAVAILABLE','wait'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('status',`ANALYSIS ERROR: ${e.message}`); text('explanation','NO ACTIVE SETUP GENERATED. PRESS UPDATE TO RETRY.');}
   } finally {
     if(current()) { $('refresh').disabled=false; activeRequest=null; }
   }
