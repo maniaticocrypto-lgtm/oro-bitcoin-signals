@@ -6,7 +6,71 @@ const MAX_QUOTE_AGE = 300000;
 const HISTORY_KEY = 'obs-history';
 // Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
 const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,stopBufferAtr:.20,targetBufferAtr:.10,minStopAtr:.50,minRR1:1.50,minRR2:2.50});
-let requestId = 0, activeRequest = null, expiryTimer = null;
+// V11: entry frames only; H4/D1 are contextual, never signal generators.
+const ENTRY_TFS=Object.freeze(['5m','15m','30m','1h']);
+const CONTEXT_TFS=Object.freeze(['4h','1d']);
+// Commission-free, swap-free intraday baseline, not a verified broker quote.
+// Keep the observed FEED spread guard; do not add an arbitrary spread surcharge.
+// Optional verified extra round-trip costs are USD per unit of underlying exposure.
+const COST_RULES=Object.freeze({maxSpreadAtr:.15,extraRoundTrip:Object.freeze({XAUUSD:0,BTCUSD:0})});
+function higherContext(rows,q,now=Date.now()) {
+  const items=[];
+  if(!q?.fresh||now>=q.validUntil)return {ready:false,items,reason:'FRESH QUOTE REQUIRED FOR HIGHER-TIMEFRAME CONTEXT.'};
+  const ref=positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
+  for(const tf of CONTEXT_TFS){
+    const c=rows.get(tf),step=INTERVALS[tf],maxAge=(tf==='1d'?3:2)*step;
+    const closeTime=c?.length?c.at(-1).time+step:NaN;
+    if(!c||c.length<60||!Number.isFinite(closeTime)||now<closeTime||now>=closeTime+maxAge)return {ready:false,items,reason:`${tf.toUpperCase()} CONTEXT MISSING OR STALE. WAIT FOR FRESH CLOSED CANDLES.`};
+    try {
+      const a=analyze(c),last=c.at(-1),diff=a.e20-a.e50;
+      if(!positive(a.av))throw Error('INVALID ATR');
+      const direction=Math.abs(diff)<=.25*a.av?0:diff>0&&last.close>a.e20?1:diff<0&&last.close<a.e20?-1:0;
+      items.push({tf,direction,zones:findStructureLevels(c,ref,a.av),expiresAt:closeTime+maxAge});
+    }catch{return {ready:false,items,reason:`${tf.toUpperCase()} CONTEXT COULD NOT BE VERIFIED.`};}
+  }
+  return {ready:true,items,expiresAt:Math.min(...items.map(x=>x.expiresAt))};
+}
+function applyIntradayFilters(asset,tf,setup,q,av,context,costRules=COST_RULES) {
+  if(!ENTRY_TFS.includes(tf))return {action:'WAIT',levels:null,ratios:null,reason:'HIGHER TIMEFRAME IS CONTEXT ONLY.'};
+  if(!setup||setup.action==='WAIT')return setup;
+  const fail=(reason,ratios=null)=>({action:'WAIT',levels:null,ratios,reason});
+  if(!context?.ready)return fail(context?.reason||'HIGHER-TIMEFRAME CONTEXT UNAVAILABLE.');
+  const spread=q.ask-q.bid;
+  if(!positive(av)||!Number.isFinite(spread)||spread<0)return fail('VALID SPREAD AND ATR REQUIRED.');
+  if(spread>av*costRules.maxSpreadAtr)return fail(`FEED SPREAD TOO WIDE RELATIVE TO THIS TIMEFRAME: ABOVE ${costRules.maxSpreadAtr*100}% OF ATR.`);
+  const buy=setup.action==='BUY',d=buy?1:-1,l=setup.levels;
+  // Execution-side levels already include the current feed spread. No extra
+  // spread reserve or overnight swap is assumed. Extra fees are opt-in only.
+  const configured=costRules.extraRoundTrip[asset]??0;
+  if(!Number.isFinite(configured)||configured<0)return fail('INVALID CONFIGURED EXTRA TRADING COST.');
+  const cost=configured===0?0:Math.ceil(configured*100-1e-9);
+  const risk=Math.round(d*(l.entry-l.sl)*100),r1=Math.round(d*(l.tp1-l.entry)*100),r2=Math.round(d*(l.tp2-l.entry)*100);
+  if(!Number.isSafeInteger(cost)||cost<0||risk<=0)return fail('INVALID ESTIMATED TRADING COST OR RISK.');
+  const ratios=[(r1-cost)/(risk+cost),(r2-cost)/(risk+cost)];
+  if(2*(r1-cost)<3*(risk+cost)||2*(r2-cost)<5*(risk+cost))return fail(`INSUFFICIENT REWARD AFTER FEED SPREAD AND CONFIGURED COSTS: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. REQUIRED 1:1.50 / 1:2.50.`,ratios);
+  // A confirmed H4/D1 barrier inside the target path vetoes the setup. Keep the
+  // original entry-TF SL and TPs; no higher-TF levels displayed or substituted.
+  for(const item of context.items){
+    const zones=buy?item.zones.resistances:item.zones.supports;
+    const currentExit=buy?q.bid:q.ask;
+    for(const z of zones){
+      const edge=(buy?z.low:z.high)-d*spread/2;
+      // The already planned TP1 barrier is expected on the path to TP2.
+      // Ignore only a matching zone at/after TP1, not any earlier barrier.
+      const first=setup.target1Zone;
+      const tolerance=Math.max(.01,av*STRUCTURE_RULES.zoneAtr);
+      const sameFirst=first&&z.low<=first.high+tolerance&&z.high>=first.low-tolerance&&d*(edge-l.tp1)>=-1e-8;
+      if(!sameFirst&&d*(edge-currentExit)>0&&d*(l.tp2-edge)>=-1e-8)return fail(`${item.tf.toUpperCase()} MARKET STRUCTURE OBSTRUCTS THE TARGET PATH. ORIGINAL TARGETS NOT CHANGED.`);
+    }
+  }
+  const alignment=context.items.reduce((n,item)=>n+(item.direction===d?1:item.direction===-d?-1:0),0);
+  return {...setup,grossRatios:setup.ratios,ratios,extraCost:cost/100,alignment,contextExpiresAt:context.expiresAt,reason:setup.reason+' HIGHER-TIMEFRAME STRUCTURE AND FEED SPREAD FILTERS PASSED.'};
+}
+
+const SCAN_TFS=Object.freeze([...ENTRY_TFS,...CONTEXT_TFS]);
+const POLL_MS=30000, BOUNDARY_DELAY=5000;
+let requestId=0, activeRequest=null, expiryTimer=null, scanTimer=null, preferredTf=null;
+const candleCache=new Map(), lastDisplayed=new Map(), previousMarketState=new Map();
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '--';
 const num = n => (n === null || n === undefined || n === '' || typeof n === 'boolean') ? NaN : Number(n);
 const positive = n => Number.isFinite(n) && n > 0;
@@ -180,7 +244,7 @@ function evaluateSetup(bias,q,av,structure) {
   if(fails1||fails2) {
     return fail(`INSUFFICIENT REWARD: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. ${fails1&&fails2?'BOTH TARGETS':fails1?'TP1':'TP2'} BELOW MINIMUM (UNROUNDED). REQUIRED 1:1.50 / 1:2.50. NO TARGETS SKIPPED OR EXTENDED.`,ratios);
   }
-  return {action:bias,levels:{entry:entry/100,sl:sl/100,tp1:tp1/100,tp2:tp2/100},ratios,reason:`STOP BEYOND ${stopName}; TP1 AND TP2 BEFORE THE NEXT TWO ${targetName} ZONES. BOTH REWARD FILTERS PASSED.`,spread};
+  return {action:bias,levels:{entry:entry/100,sl:sl/100,tp1:tp1/100,tp2:tp2/100},ratios,target1Zone:{low:target1.low,high:target1.high},reason:`STOP BEYOND ${stopName}; TP1 AND TP2 BEFORE THE NEXT TWO ${targetName} ZONES. BOTH REWARD FILTERS PASSED.`,spread};
 }
 
 async function getJson(path, parentSignal) {
@@ -217,6 +281,8 @@ function clearContext(detail='AWAITING CLOSED CANDLES.') {
 }
 function resetView() {
   setConnection('connecting');
+  text('signal-heading','CURRENT SIGNAL');
+  text('scan-status','SCANNING 4 TF');
   clearTimeout(expiryTimer); expiryTimer=null;
   setSignal('WAIT'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('price','--'); text('price-state','FETCHING QUOTE...'); clearLevels();
   text('status','FETCHING MARKET DATA AND CALCULATING INDICATORS...'); setContextState('WAITING FOR DATA'); text('explanation','ANALYZING THE MARKET...'); clearContext();
@@ -270,98 +336,115 @@ function renderAnalysis(a,c,tf) {
   text('coverage',`${a.bull} BULLISH / ${a.bear} BEARISH / ${a.neutral} NEUTRAL. ${a.total}/6 VOTES AVAILABLE.${a.e200===null?` EMA 200 NOT AVAILABLE (${c.length}/200 BARS).`:''} CONTEXT LABELS DO NOT ADD VOTES.`);
   text('updated',`${c.length} CLOSED BARS | LAST CLOSE ${stamp(last.time+INTERVALS[tf])}`);
 }
-function scheduleExpiry(q,id,hasAnalysis=false,candleDeadline=Infinity) {
-  if (!q.fresh) return;
-  const deadline=Math.min(q.validUntil,candleDeadline);
-  const invalidate=()=>{
-    if(id!==requestId) return;
-    const quoteExpired=Date.now()>=q.validUntil;
-    if(quoteExpired) {q.fresh=false; renderQuote(q);}
-    setSignal('WAIT'); clearLevels();
-    setContextState(hasAnalysis?'HISTORICAL':'UNAVAILABLE','wait');
-    if(hasAnalysis) {
-      text('status',`${quoteExpired?'QUOTE':'CANDLE ANALYSIS'} EXPIRED. PRESS UPDATE FOR A NEW ANALYSIS.`);
-      text('explanation','WAIT: THE LAST TECHNICAL ANALYSIS IS HISTORICAL. FRESH QUOTE AND CANDLE DATA ARE REQUIRED BEFORE A NEW TRADE SIGNAL.');
-    } else {
-      // Keep the candle error visible when no valid analysis ever existed.
-      text('coverage','QUOTE EXPIRED. PRESS UPDATE TO RETRY BOTH DATA SOURCES.');
-    }
-    // The quote can outlive the selected timeframe's candles. Expire its label separately.
-    if(!quoteExpired) expiryTimer=setTimeout(invalidate,Math.max(0,q.validUntil-Date.now())+50);
-  };
-  expiryTimer=setTimeout(invalidate,Math.max(0,deadline-Date.now())+50);
+// Evaluate independently using the unchanged V8 math, on each timeframe's own candles.
+function evaluateFrame(tf,c,q,now=Date.now(),asset,context) {
+  if(!ENTRY_TFS.includes(tf)||c.length<60)return null;
+  const last=c.at(-1),a=analyze(c),age=now-(last.time+INTERVALS[tf]);
+  const block=!q?'QUOTE UNAVAILABLE':!q.fresh||now>=q.validUntil?(q.state==='closed'?'MARKET CLOSED':'QUOTE STALE OR UNVERIFIED'):age<0||age>INTERVALS[tf]*2?'LATEST CLOSED CANDLE IS TOO OLD':null;
+  const reference=block?last.close:positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
+  const baseSetup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,findStructureLevels(c,reference,a.av)):null;
+  const setup=applyIntradayFilters(asset,tf,baseSetup,q,a.av,context);
+  return {tf,c,a,block,setup,action:setup?.action??'WAIT',expiresAt:block?0:Math.min(q.validUntil,last.time+3*INTERVALS[tf],setup?.contextExpiresAt??Infinity)};
 }
-async function update() {
-  const asset=$('asset').value, tf=$('timeframe').value;
-  if(!['XAUUSD','BTCUSD'].includes(asset)||!INTERVALS[tf]) return;
-  const id=++requestId;
-  if(activeRequest) activeRequest.abort();
-  const controller=new AbortController(); activeRequest=controller;
-  const current=()=>id===requestId&&!controller.signal.aborted;
-  $('refresh').disabled=true; resetView();
-  try {
-    // Independent requests: a failed candle response must not hide a valid price.
-    const quotePromise=getJson(`/${asset}?allowStale=true`,controller.signal).then(raw=>{
-      const q=parseQuote(raw,asset); if(current()) renderQuote(q); return q;
-    });
-    const barsPromise=getJson(`/${asset}/ohlc?interval=${tf}&limit=300`,controller.signal).then(raw=>parseBars(raw,asset,tf));
-    const [qr,br]=await Promise.allSettled([quotePromise,barsPromise]);
-    if(!current()) return;
-    const q=qr.status==='fulfilled'?qr.value:null;
-    const c=br.status==='fulfilled'?br.value:[];
-    const last=c.at(-1);
-    if(q&&q.fresh&&Date.now()>=q.validUntil) {q.fresh=false;renderQuote(q);}
-    if(!q) {
-      setConnection('error');
-      text('price',last?fmt(last.close):'--');
-      text('price-state',last?`HISTORICAL CANDLE CLOSE ONLY | ${stamp(last.time+INTERVALS[tf])}`:'QUOTE UNAVAILABLE');
-    }
-    if(c.length<60) {
-      const cause=br.status==='rejected'?br.reason.message:`ONLY ${c.length} CLOSED CANDLES; 60 REQUIRED`;
-      text('status',`ANALYSIS UNAVAILABLE: ${cause}.`);
-      text('explanation',q?'PRICE RECEIVED. NOT ENOUGH VALID CANDLE DATA TO ANALYZE.':`NO VALID ANALYSIS. QUOTE: ${qr.reason.message}.`);
-      setContextState('UNAVAILABLE','wait'); clearContext('INSUFFICIENT VALID DATA.');
-      text('coverage',`CANDLES: ${cause}. ${q?'QUOTE RECEIVED.':`QUOTE: ${qr.reason.message}.`}`);
-      if(q) scheduleExpiry(q,id);
-      return;
-    }
-    const a=analyze(c); renderAnalysis(a,c,tf);
-    const candleAge=Date.now()-(last.time+INTERVALS[tf]);
-    const candlesFresh=candleAge>=0&&candleAge<=INTERVALS[tf]*2;
-    const block=!q?`QUOTE UNAVAILABLE: ${qr.reason.message}`:!q.fresh?(q.state==='closed'?'MARKET CLOSED':'QUOTE STALE OR UNVERIFIED'):!candlesFresh?'LATEST CLOSED CANDLE IS TOO OLD':null;
-    // Use the quote midpoint for active zones, or last close for historical context.
-    const reference=block?last.close:positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
-    const structure=findStructureLevels(c,reference,a.av);
-    const setup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,structure):null;
-    const action=setup?.action??'WAIT';
-    setSignal(action); setContextState(block?'HISTORICAL':'RECENT DATA',block?'wait':'');
-    if(block) {
-      text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);
-      text('explanation',`WAIT: ${block}. THE CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);
-    } else if(setup&&action==='WAIT') {
-      text('status','RISK FILTER BLOCKED THE TRADE. NO TRADE SIGNAL.');
-      text('explanation',`WAIT: ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`);
-    } else if(action==='WAIT') {
-      text('status','NO HIGH-CONFLUENCE SIGNAL. WAIT FOR CLEARER CONDITIONS.');
-      text('explanation',a.score<90?'WAIT: THE AVAILABLE FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO TRADE SIGNAL.':'WAIT: THE MARKET DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO TRADE SIGNAL.');
-    } else {
-      for(const [key,value] of Object.entries(setup.levels)) text(key,fmt(value));
-      text('status','CONFLUENCE AND RISK FILTERS PASSED. VERIFY YOUR BROKER PRICE BEFORE TRADING.');
-      text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} FACTORS AGREE. ${setup.reason} ${TF_LABELS[tf]} STRUCTURE. ENTRY USES THE FEED ${action==='BUY'?'ASK':'BID'}; SPREAD ESTIMATE ${fmt(setup.spread)}. ESTIMATED RISK-TO-REWARD: TP1 1:${setup.ratios[0].toFixed(2)} / TP2 1:${setup.ratios[1].toFixed(2)}.`);
-    }
-    if(!block) saveHistory(asset,tf,action,a.score,q.price);
-    if(q) scheduleExpiry(q,id,true,block?Infinity:last.time+3*INTERVALS[tf]);
-  } catch(e) {
-    if(current()) {if($('connection').dataset.state==='connecting') setConnection('error'); setSignal('WAIT'); clearLevels(); clearContext('ANALYSIS UNAVAILABLE.'); setContextState('UNAVAILABLE','wait'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('status',`ANALYSIS ERROR: ${e.message}`); text('explanation','NO TRADE SIGNAL GENERATED. PRESS UPDATE TO RETRY.');}
-  } finally {
-    if(current()) { $('refresh').disabled=false; activeRequest=null; }
+// One visible setup. Rank only signals that have independently passed all existing gates.
+// Preference from a push notification applies once, and only if that timeframe still qualifies.
+function chooseFrame(frames,preferred=null){
+  const valid=frames.filter(r=>!r.block&&r.action!=='WAIT');
+  valid.sort((a,b)=>b.a.score-a.a.score||b.setup.ratios[0]-a.setup.ratios[0]||b.setup.ratios[1]-a.setup.ratios[1]||b.setup.alignment-a.setup.alignment||INTERVALS[b.tf]-INTERVALS[a.tf]);
+  if(valid.length)return valid.find(r=>r.tf===preferred)??valid[0];
+  // Display one clearly labeled timeframe's context when there is no qualifying trade.
+  return [...frames].sort((a,b)=>Number(!!a.block)-Number(!!b.block)||b.a.score-a.a.score||INTERVALS[b.tf]-INTERVALS[a.tf])[0]??null;
+}
+async function loadFrame(asset,tf,signal){
+  const key=asset+'|'+tf,now=Date.now(),step=INTERVALS[tf],bucket=Math.floor((now-BOUNDARY_DELAY)/step);
+  const old=candleCache.get(key);
+  if(old&&old.bucket===bucket&&now<old.retryAt)return old.c;
+  try{
+    const c=parseBars(await getJson(`/${asset}/ohlc?interval=${tf}&limit=300`,signal),asset,tf);
+    if(signal.aborted)throw Error('REQUEST CANCELLED');
+    const last=c.at(-1),expectedClose=bucket*step;
+    // Reuse valid candles until the next boundary; retry missing or late closed bars.
+    const retryAt=c.length<60||!last||last.time+step<expectedClose?Date.now()+(previousMarketState.get(asset)==='closed'?300000:POLL_MS):Infinity;
+    candleCache.set(key,{bucket,c,retryAt});return c;
+  }catch(e){if(!signal.aborted)candleCache.delete(key);throw e;}
+}
+function scheduleExpiry(q,r){
+  clearTimeout(expiryTimer); expiryTimer=null;
+  if(!q?.fresh)return;
+  const deadline=Math.min(q.validUntil,r&&!r.block?r.expiresAt:Infinity);
+  expiryTimer=setTimeout(()=>{
+    const expired=Date.now()>=q.validUntil;
+    if(expired){q.fresh=false;renderQuote(q);}
+    setSignal('WAIT');clearLevels();setContextState(r?'HISTORICAL':'UNAVAILABLE','wait');
+    text('status',`${expired?'QUOTE':'CANDLE ANALYSIS'} EXPIRED. AUTOMATIC REFRESH REQUIRED.`);
+    text('explanation','WAIT: THE LAST ANALYSIS IS HISTORICAL. FRESH QUOTE AND CANDLE DATA ARE REQUIRED.');
+    text('scan-status','REFRESH REQUIRED');
+  },Math.max(0,deadline-Date.now())+25);
+}
+function paintScan(asset,q,frames,preferred,context){
+  clearTimeout(expiryTimer);expiryTimer=null;
+  const r=chooseFrame(frames,preferred),count=frames.filter(x=>!x.block).length;
+  text('scan-status',q?.state==='closed'?'MARKET CLOSED':!q?.fresh?'QUOTE UNAVAILABLE':`${count}/4 TF CHECKED`);
+  if(q)renderQuote(q);else{setConnection('error');text('price',r?fmt(r.c.at(-1).close):'--');text('price-state',r?`HISTORICAL CANDLE CLOSE ONLY | ${stamp(r.c.at(-1).time+INTERVALS[r.tf])}`:'QUOTE UNAVAILABLE');}
+  clearLevels();setSignal('WAIT');
+  text('signal-heading',r?`CURRENT SIGNAL · ${TF_LABELS[r.tf]}`:'CURRENT SIGNAL');
+  if(!r){
+    text('score','--%');text('score-label','CONFLUENCE SCORE*');clearContext('INSUFFICIENT VALID DATA.');setContextState('UNAVAILABLE','wait');
+    text('status','ANALYSIS UNAVAILABLE. AUTOMATIC SCANNER WILL RETRY.');text('explanation','WAIT: NO TIMEFRAME HAS ENOUGH VALID CLOSED CANDLES.');
+    scheduleExpiry(q,null);return;
   }
+  const {a,c,tf,block,setup,action}=r;
+  renderAnalysis(a,c,tf);setSignal(action);setContextState(block?'HISTORICAL':'RECENT DATA',block?'wait':'');
+  if(block){text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);text('explanation',`WAIT: ${block}. ${TF_LABELS[tf]} CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);}
+  else if(action==='WAIT'){
+    text('status',!context?.ready?'HIGHER-TIMEFRAME CONTEXT UNAVAILABLE. AUTOMATIC RETRY.':count===4?'NO QUALIFIED SIGNAL ACROSS 4 TIMEFRAMES.':'NO QUALIFIED SIGNAL IN AVAILABLE TIMEFRAMES. SCAN INCOMPLETE.');
+    text('explanation',setup?`WAIT: ${TF_LABELS[tf]} ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`:a.score<90?`WAIT: ${TF_LABELS[tf]} FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO TRADE SIGNAL.`:`WAIT: ${TF_LABELS[tf]} DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO TRADE SIGNAL.`);
+    if(count===4&&context?.ready)lastDisplayed.delete(asset);
+  }else{
+    for(const [key,value] of Object.entries(setup.levels))text(key,fmt(value));
+    text('status','CONFLUENCE, STRUCTURE AND SPREAD FILTERS PASSED. VERIFY YOUR BROKER PRICE BEFORE TRADING.');
+    text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} FACTORS AGREE. ${setup.reason} ${TF_LABELS[tf]} STRUCTURE. ENTRY USES THE FEED ${action==='BUY'?'ASK':'BID'}; FEED SPREAD ${fmt(setup.spread)}. ESTIMATED RISK-TO-REWARD (${setup.extraCost>0?'CONFIGURED EXTRA COST INCLUDED':'FEED SPREAD INCLUDED'}): TP1 1:${setup.ratios[0].toFixed(2)} / TP2 1:${setup.ratios[1].toFixed(2)}.`);
+    const key=tf+'|'+action;
+    if(lastDisplayed.get(asset)!==key){saveHistory(asset,tf,action,a.score,q.price,c.at(-1).time);lastDisplayed.set(asset,key);}
+  }
+  scheduleExpiry(q,r);
+}
+async function scanSelected(reset=false){
+  const asset=$('asset').value;
+  if(!['XAUUSD','BTCUSD'].includes(asset)||document.hidden)return;
+  if(activeRequest&&!reset)return;
+  clearTimeout(scanTimer);scanTimer=null;
+  const id=++requestId;
+  if(activeRequest)activeRequest.abort();
+  const controller=new AbortController();activeRequest=controller;
+  const current=()=>id===requestId&&!controller.signal.aborted&&!document.hidden;
+  if(reset)resetView();
+  try{
+    // Fetch the quote once. Candle requests use bounded concurrency and reuse closed bars.
+    const quote=getJson(`/${asset}?allowStale=true`,controller.signal).then(raw=>{const q=parseQuote(raw,asset);if(reset&&current())renderQuote(q);return q;}).catch(()=>null);
+    const results=[];
+    for(let i=0;i<SCAN_TFS.length;i+=3){
+      const batch=SCAN_TFS.slice(i,i+3);
+      const settled=await Promise.allSettled(batch.map(tf=>loadFrame(asset,tf,controller.signal)));
+      if(!current())return;
+      for(let j=0;j<batch.length;j++)if(settled[j].status==='fulfilled')results.push([batch[j],settled[j].value]);
+    }
+    const q=await quote;if(!current())return;
+    const now=Date.now();if(q&&now>=q.validUntil)q.fresh=false;
+    if(q){if(previousMarketState.get(asset)==='closed'&&q.fresh){for(const tf of SCAN_TFS)candleCache.delete(asset+'|'+tf);}previousMarketState.set(asset,q.state);}
+    const context=higherContext(new Map(results),q,now);
+    const frames=[];for(const [tf,c] of results){try{const r=evaluateFrame(tf,c,q,now,asset,context);if(r)frames.push(r);}catch{/* One failed entry timeframe cannot block the others. */}}
+    const preference=preferredTf;preferredTf=null;
+    paintScan(asset,q,frames,preference,context);
+  }catch(e){if(current()){resetView();setConnection('error');text('status','SCAN ERROR. AUTOMATIC RETRY.');text('explanation','WAIT: NO VERIFIED SIGNAL.');}}
+  finally{if(id===requestId){activeRequest=null;if(!document.hidden)scanTimer=setTimeout(()=>scanSelected(),POLL_MS);}}
 }
 function readHistory() {
   try { const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]'); return Array.isArray(h)?h:[]; } catch {return [];}
 }
-function saveHistory(asset,tf,action,score,price) {
-  const h=readHistory(); h.unshift({asset,tf,action,score,price,version:8,time:new Date().toLocaleString()});
+function saveHistory(asset,tf,action,score,price,candle) {
+  const h=readHistory();if(h.some(x=>x.asset===asset&&x.tf===tf&&x.action===action&&x.candle===candle))return;
+  h.unshift({asset,tf,action,score,price,candle,version:11,time:new Date().toLocaleString()});
   try {localStorage.setItem(HISTORY_KEY,JSON.stringify(h.slice(0,30)));}catch {/* Storage may be disabled. */}
   renderHistory();
 }
@@ -372,20 +455,24 @@ function renderHistory() {
   for(const x of h.slice(0,12)) {
     const div=document.createElement('div'); div.className='history-item';
     const left=document.createElement('span'),right=document.createElement('span'),small=document.createElement('small'),strong=document.createElement('strong');
-    left.append(`${x.asset} / ${x.tf.toUpperCase()}`,document.createElement('br')); small.textContent=`${String(x.time??'')} | ${x.version===8?'V8':x.version===7?'V7':x.version===6?'V6':'PRE-V6'}`; left.append(small);
+    left.append(`${x.asset} / ${x.tf.toUpperCase()}`,document.createElement('br')); small.textContent=`${String(x.time??'')} | ${x.version===11?'V11':x.version===10?'V10':x.version===9?'V9':x.version===8?'V8':x.version===7?'V7':x.version===6?'V6':'PRE-V6'}`; left.append(small);
     strong.className=x.action.toLowerCase(); strong.textContent=`${x.action} ${x.score}%`;
     right.append(strong,document.createElement('br'),fmt(x.price));div.append(left,right);root.append(div);
   }
 }
-$('refresh').addEventListener('click',update);
-$('asset').addEventListener('change',update);
-$('timeframe').addEventListener('change',update);
 $('clear-history').addEventListener('click',()=>{try{localStorage.removeItem(HISTORY_KEY);}catch{} renderHistory();});
 const launchParams=new URLSearchParams(location.search);
-if(['XAUUSD','BTCUSD'].includes(launchParams.get('asset'))&&Object.hasOwn(INTERVALS,launchParams.get('tf'))) {
-  $('asset').value=launchParams.get('asset'); $('timeframe').value=launchParams.get('tf');
+if(['XAUUSD','BTCUSD'].includes(launchParams.get('asset'))){
+  $('asset').value=launchParams.get('asset');$('asset').dispatchEvent(new Event('change'));
+  if(ENTRY_TFS.includes(launchParams.get('tf')))preferredTf=launchParams.get('tf');
 }
-renderHistory(); update();
+$('asset').addEventListener('change',()=>{preferredTf=null;scanSelected(true);});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){++requestId;activeRequest?.abort();activeRequest=null;clearTimeout(scanTimer);clearTimeout(expiryTimer);scanTimer=expiryTimer=null;}
+  else scanSelected(true);
+});
+window.addEventListener('online',()=>scanSelected(true));
+renderHistory();scanSelected(true);
 if('serviceWorker' in navigator) {
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}));
 }

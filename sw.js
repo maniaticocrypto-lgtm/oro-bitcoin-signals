@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v8';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=8','./app.js','./app.js?v=8','./extras.js','./extras.js?v=8','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v11';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=11','./app.js','./app.js?v=11','./extras.js','./extras.js?v=11','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -44,7 +44,7 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
   const url=new URL('./',self.registration.scope), d=event.notification.data||{};
-  if(['XAUUSD','BTCUSD'].includes(d.asset)&&['1m','5m','15m','30m','1h','4h','1d'].includes(d.tf)){url.searchParams.set('asset',d.asset);url.searchParams.set('tf',d.tf);}
+  if(['XAUUSD','BTCUSD'].includes(d.asset)&&['5m','15m','30m','1h'].includes(d.tf)){url.searchParams.set('asset',d.asset);url.searchParams.set('tf',d.tf);}
   event.waitUntil((async()=>{
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
     const client=windows.find(c=>c.url.startsWith(self.registration.scope));
