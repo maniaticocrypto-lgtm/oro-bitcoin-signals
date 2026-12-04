@@ -1,0 +1,19 @@
+{
+  "name": "Oro y Bitcoin Signals",
+  "short_name": "Gold Signals",
+  "description": "Señales técnicas informativas para XAUUSD y BTCUSD.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080a0d",
+  "theme_color": "#080a0d",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
