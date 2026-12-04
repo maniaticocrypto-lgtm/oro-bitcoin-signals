@@ -1,29 +1,21 @@
-# Oro y Bitcoin Signals — versión PWA para Android
+# ORO & BITCOIN SIGNALS — UPDATE V2
 
-Aplicación web instalable en Android (no es todavía un APK nativo).
+## INSTALL / UPDATE ON GITHUB PAGES
+1. DOWNLOAD AND EXTRACT THIS ZIP.
+2. OPEN YOUR `oro-bitcoin-signals` REPOSITORY ON GITHUB.
+3. CHOOSE ADD FILE → UPLOAD FILES.
+4. UPLOAD ALL FILES FROM THIS FOLDER TO THE REPOSITORY ROOT. REPLACE THE EXISTING FILES WHEN ASKED.
+5. COMMIT CHANGES. WAIT A FEW MINUTES FOR GITHUB PAGES TO PUBLISH.
+6. OPEN THE INSTALLED APP, CLOSE IT COMPLETELY, THEN OPEN IT AGAIN. IF THE OLD VERSION REMAINS, OPEN THE SITE IN CHROME AND REFRESH.
 
-## Incluye
-- Oro XAUUSD y Bitcoin BTCUSD.
-- Temporalidades M1, M5, M15, M30, H1, H4 y D1.
-- Indicadores EMA20/50/200, RSI14, MACD y ATR14.
-- Puntaje heurístico de confluencia y filtro configurable (90% inicial).
-- Entrada estimada, Stop Loss y TP1/TP2/TP3.
-- Diseño adaptable, icono propio y modo de pantalla completa.
-- Actualiza al abrir y cuando pulsas Actualizar. No consulta continuamente en segundo plano ni envía notificaciones.
-- Historial local guardado en el navegador del teléfono.
+## FEATURES
+- ENGLISH UI WITH ALL DISPLAY TEXT IN UPPERCASE.
+- GOLD XAUUSD AND BITCOIN BTCUSD; M1, M5, M15, M30, H1, H4, D1.
+- EMA 20/50/200, RSI 14, MACD, ATR 14 AND CANDLE DIRECTION.
+- BUY / SELL / WAIT WITH ENTRY, STOP LOSS AND THREE TAKE-PROFIT LEVELS.
+- PLAIN-ENGLISH EXPLANATION OF INDICATOR AGREEMENT.
+- LOCAL SIGNAL HISTORY; MANUAL TRADE EXECUTION ONLY.
+- FETCHES DATA WHEN OPENED OR WHEN YOU PRESS UPDATE; NO PERIODIC BACKGROUND REFRESH.
 
-## Importante
-- Los precios vienen de un proveedor público externo y pueden diferir de Exness.
-- El 90% es un puntaje heurístico, no una probabilidad de ganar.
-- No ejecuta operaciones. La entrada en Exness es manual.
-- Esta versión no es APK nativo. Para instalarla como app desde Android debe publicarse primero en una dirección HTTPS.
-
-## Publicarla gratis desde el teléfono
-1. Extrae el ZIP en tu teléfono.
-2. Sube los archivos extraídos a la raíz de un repositorio nuevo en GitHub.
-3. Crea un sitio Cloudflare Pages conectado a ese repositorio.
-4. Selecciona framework None y directorio de salida / (raíz); publica.
-5. Abre la dirección HTTPS en Chrome Android.
-6. Menú ⋮ → Instalar aplicación (o Añadir a pantalla de inicio, según versión).
-
-No hace falta introducir claves privadas ni conectar tu cuenta de Exness. Los nombres de menús pueden variar.
+## IMPORTANT
+THE 90% VALUE IS A HEURISTIC TECHNICAL CONFLUENCE SCORE, NOT A 90% CHANCE OF WINNING. THIS APP DOES NOT GUARANTEE RESULTS AND IS NOT FINANCIAL ADVICE. FREE EXTERNAL MARKET DATA MAY BE DELAYED, UNAVAILABLE, OR DIFFERENT FROM EXNESS. CHECK PRICE, SPREAD, AND LEVELS IN YOUR BROKER BEFORE ANY TRADE. TEST ON DEMO FIRST.
