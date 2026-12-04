@@ -15,15 +15,15 @@
       <button id="refresh" class="refresh">↻ UPDATE</button>
     </section>
     <section class="signal-card panel">
-      <div class="signal-head"><div><p class="eyebrow">CURRENT SIGNAL</p><h2 id="signal">WAIT</h2></div><div class="score-wrap"><strong id="score">--%</strong><span>CONFIDENCE SCORE*</span></div></div>
+      <div class="signal-head"><div><p class="eyebrow">CURRENT SIGNAL</p><h2 id="signal">WAIT</h2></div><div class="score-wrap"><strong id="score">--%</strong><span id="score-label">CONFLUENCE SCORE*</span></div></div>
       <p id="status" class="muted">TAP UPDATE TO ANALYZE THE MARKET.</p>
-      <div class="price-line"><span>MARKET PRICE</span><strong id="price">--</strong></div>
+      <div class="price-line"><span>MARKET PRICE</span><strong id="price">--</strong></div><p id="price-state" class="muted">WAITING FOR QUOTE</p>
       <div class="levels"><div><span>ENTRY</span><b id="entry">--</b></div><div><span>STOP LOSS</span><b id="sl">--</b></div><div><span>TAKE PROFIT 1</span><b id="tp1">--</b></div><div><span>TAKE PROFIT 2</span><b id="tp2">--</b></div><div><span>TAKE PROFIT 3</span><b id="tp3">--</b></div></div>
     </section>
     <section class="panel"><div class="section-title"><h3>SIGNAL EXPLANATION</h3><span id="trend-tag" class="tag">WAITING FOR DATA</span></div><p id="explanation" class="explanation">THE APP WILL EXPLAIN THE TREND, MOMENTUM, AND INDICATOR AGREEMENT AFTER THE MARKET DATA LOADS.</p><ul id="reasons" class="reasons"><li>NO ANALYSIS YET.</li></ul></section>
     <section class="panel"><div class="section-title"><h3>INDICATOR DASHBOARD</h3><span id="updated" class="muted">NOT UPDATED</span></div><div class="indicators"><div><span>EMA 20 / 50 / 200</span><b id="ema">--</b></div><div><span>RSI 14</span><b id="rsi">--</b></div><div><span>MACD</span><b id="macd">--</b></div><div><span>ATR 14</span><b id="atr">--</b></div><div><span>PRICE ACTION</span><b id="candle">--</b></div></div></section>
     <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button">CLEAR</button></div><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
-    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>DATA IS PROVIDED BY AN EXTERNAL FREE FEED AND MAY DIFFER FROM YOUR BROKER'S PRICE.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
+    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V3 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
   </main>
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body></html>
