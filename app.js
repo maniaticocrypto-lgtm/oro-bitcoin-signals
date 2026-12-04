@@ -4,6 +4,8 @@ const API = 'https://biquote.io/api';
 const INTERVALS = {'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
 const MAX_QUOTE_AGE = 300000;
 const HISTORY_KEY = 'obs-history';
+// Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
+const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,stopBufferAtr:.20,targetBufferAtr:.10,minStopAtr:.50,minRR1:1.50,minRR2:2.50});
 let requestId = 0, activeRequest = null, expiryTimer = null;
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '--';
 const num = n => (n === null || n === undefined || n === '' || typeof n === 'boolean') ? NaN : Number(n);
@@ -24,7 +26,8 @@ function parseQuote(raw, asset, now = Date.now()) {
   const age = Number.isFinite(time) ? Math.max(0, now-time, Number.isFinite(reported) && reported >= 0 ? reported*1000 : 0) : Infinity;
   const state = String(q.marketState ?? '').toLowerCase();
   const fresh = state === 'open' && q.stale === false && Number.isFinite(time) && time <= now+30000 && age < MAX_QUOTE_AGE;
-  return {price,time,age,state,fresh,validUntil:fresh ? now+MAX_QUOTE_AGE-age : now};
+  const validSpread=positive(bid)&&positive(ask)&&ask>=bid;
+  return {price,bid:validSpread?bid:null,ask:validSpread?ask:null,time,age,state,fresh,validUntil:fresh ? now+MAX_QUOTE_AGE-age : now};
 }
 
 // biquote /ohlc returns {symbol, interval, bars:[...]} newest first.
@@ -103,11 +106,81 @@ function analyze(c) {
   const total=bull+bear+neutral;
   const score=Math.round(100*Math.max(bull,bear)/total);
   const strong=score>=90&&Math.abs(bull-bear)>=4&&total>=5&&positive(av);
-  const action=strong?(bull>bear?'BUY':'SELL'):'WAIT';
-  const direction=action==='BUY'?1:action==='SELL'?-1:0;
-  const entry=last.close,dist=Math.max(av,entry*.0005);
-  const levels=direction ? {entry,sl:entry-direction*dist*1.5,tp1:entry+direction*dist,tp2:entry+direction*dist*2,tp3:entry+direction*dist*3} : null;
-  return {levels,score,action,bull,bear,neutral,total,rv,av,e20,e50,e200,macd,signal,candle,why,strong};
+  const bias=strong?(bull>bear?'BUY':'SELL'):'WAIT';
+  return {score,bias,bull,bear,neutral,total,rv,av,e20,e50,e200,macd,signal,candle,why,strong};
+}
+
+// Pivots and zones are derived exclusively from the selected timeframe's closed mid-price candles.
+// A level is active only until a later closed candle breaks it. No role reversal is assumed.
+function confirmedPivots(c,lookback=STRUCTURE_RULES.lookback) {
+  const recent=c.slice(-lookback), highs=[], lows=[], n=STRUCTURE_RULES.pivotBars;
+  for(let i=n;i<recent.length-n;i++) {
+    const x=recent[i], left=recent.slice(i-n,i), right=recent.slice(i+1,i+n+1);
+    if(left.every(b=>x.high>=b.high)&&right.every(b=>x.high>b.high)) highs.push({price:x.high,index:i,time:x.time});
+    if(left.every(b=>x.low<=b.low)&&right.every(b=>x.low<b.low)) lows.push({price:x.low,index:i,time:x.time});
+  }
+  return {recent,highs,lows};
+}
+function clusterLevels(pivots,tolerance) {
+  const zones=[];
+  for(const p of [...pivots].sort((a,b)=>a.price-b.price||a.index-b.index)) {
+    const z=zones.at(-1);
+    // Bound the full zone width; avoid merging distant levels through a chain of small gaps.
+    if(z&&p.price-z.low<=tolerance) {
+      z.high=p.price; z.count++; z.time=Math.max(z.time,p.time);
+    } else zones.push({low:p.price,high:p.price,count:1,time:p.time});
+  }
+  return zones;
+}
+function findStructureLevels(c,reference,av) {
+  if(!positive(reference)||!positive(av)) return {supports:[],resistances:[]};
+  const {recent,highs,lows}=confirmedPivots(c);
+  const activeHigh=highs.filter(p=>p.price>reference&&!recent.slice(p.index+1).some(b=>b.close>p.price));
+  const activeLow=lows.filter(p=>p.price<reference&&!recent.slice(p.index+1).some(b=>b.close<p.price));
+  const tolerance=Math.max(.01,av*STRUCTURE_RULES.zoneAtr);
+  return {supports:clusterLevels(activeLow,tolerance).reverse(),resistances:clusterLevels(activeHigh,tolerance)};
+}
+function roundCents(n,up) {
+  const v=n*100, nearest=Math.round(v);
+  // Avoid floating-point noise at exact cent boundaries.
+  return Math.abs(v-nearest)<1e-7?nearest:up?Math.ceil(v):Math.floor(v);
+}
+function evaluateSetup(bias,q,av,structure) {
+  const fail=(reason,ratios=null)=>({action:'WAIT',levels:null,reason,ratios});
+  if(bias!=='BUY'&&bias!=='SELL') return fail('NO HIGH-CONFLUENCE DIRECTION.');
+  if(!positive(av)) return fail('VALID ATR IS REQUIRED FOR STRUCTURE BUFFERS.');
+  if(!q||!q.fresh||!positive(q.bid)||!positive(q.ask)||q.ask<q.bid) return fail('VALID, RECENT BID AND ASK REQUIRED TO CHECK SPREAD AND RISK.');
+  const buy=bias==='BUY', direction=buy?1:-1;
+  const spread=q.ask-q.bid, halfSpread=spread/2;
+  const stopZones=buy?structure.supports:structure.resistances;
+  const targetZones=buy?structure.resistances:structure.supports;
+  const stop=stopZones[0], target1=targetZones[0], target2=targetZones[1];
+  const stopName=buy?'SUPPORT':'RESISTANCE', targetName=buy?'RESISTANCE':'SUPPORT';
+  if(!stop) return fail(`NO ACTIVE ${stopName} FOR A STRUCTURE-BASED STOP.`);
+  if(!target1||!target2) return fail(`NEED TWO DISTINCT ACTIVE ${targetName} ZONES FOR TP1 AND TP2. NO ARTIFICIAL TARGETS.`);
+  const stopBuffer=Math.max(.01,av*STRUCTURE_RULES.stopBufferAtr);
+  const targetBuffer=Math.max(.01,av*STRUCTURE_RULES.targetBufferAtr);
+  const stopAnchor=buy?stop.low:stop.high;
+  const firstAnchor=buy?target1.low:target1.high, secondAnchor=buy?target2.low:target2.high;
+  // Mid-price structure -> estimated exit quote, assuming the current spread stays constant.
+  // Entry is rounded against the trade; every exit is rounded in the conservative direction.
+  const entry=roundCents(buy?q.ask:q.bid,buy);
+  const sl=roundCents(stopAnchor-direction*(stopBuffer+halfSpread),!buy);
+  const tp1=roundCents(firstAnchor-direction*(targetBuffer+halfSpread),!buy);
+  const tp2=roundCents(secondAnchor-direction*(targetBuffer+halfSpread),!buy);
+  if(![entry,sl,tp1,tp2].every(x=>Number.isSafeInteger(x)&&x>0)) return fail('INVALID STRUCTURE LEVELS AT DISPLAY PRECISION.');
+  const risk=direction*(entry-sl), reward1=direction*(tp1-entry), reward2=direction*(tp2-entry);
+  const exitNow=buy?q.bid:q.ask;
+  if(risk<=0||direction*(exitNow-sl/100)<=0) return fail('STRUCTURE STOP IS AT OR BEYOND THE CURRENT EXIT QUOTE.');
+  if(reward1<=0||reward2<=reward1) return fail(`NEAREST ${targetName} IS TOO CLOSE OR TARGETS OVERLAP AFTER SPREAD AND BUFFER.`);
+  if(risk/100<av*STRUCTURE_RULES.minStopAtr) return fail('STRUCTURE STOP IS TOO TIGHT (LESS THAN 0.50 ATR).');
+  const ratios=[reward1/risk,reward2/risk];
+  // Integer cents let us enforce the exact 1.50 and 2.50 thresholds before display rounding.
+  const fails1=2*reward1<2*STRUCTURE_RULES.minRR1*risk, fails2=2*reward2<2*STRUCTURE_RULES.minRR2*risk;
+  if(fails1||fails2) {
+    return fail(`INSUFFICIENT REWARD: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. ${fails1&&fails2?'BOTH TARGETS':fails1?'TP1':'TP2'} BELOW MINIMUM (UNROUNDED). REQUIRED 1:1.50 / 1:2.50. NO TARGETS SKIPPED OR EXTENDED.`,ratios);
+  }
+  return {action:bias,levels:{entry:entry/100,sl:sl/100,tp1:tp1/100,tp2:tp2/100},ratios,reason:`STOP BEYOND ${stopName}; TP1 AND TP2 BEFORE THE NEXT TWO ${targetName} ZONES. BOTH REWARD FILTERS PASSED.`,spread};
 }
 
 async function getJson(path, parentSignal) {
@@ -128,8 +201,8 @@ async function getJson(path, parentSignal) {
   } finally { clearTimeout(timer); parentSignal.removeEventListener('abort',onAbort); }
 }
 function setSignal(action) { text('signal',action); $('signal').className=action==='BUY'?'buy':action==='SELL'?'sell':'wait'; }
-function clearLevels() { for(const id of ['entry','sl','tp1','tp2','tp3']) text(id,'--'); }
-// V4 context is descriptive only. It does not add votes or alter analyze().
+function clearLevels() { for(const id of ['entry','sl','tp1','tp2']) text(id,'--'); }
+// Descriptive context does not add votes. The separate V6 structure filter can veto a directional bias.
 const CONTEXT_KEYS=['trend','momentum','volatility','structure'];
 function contextField(key,value,detail,tone='') {
   text(`${key}-value`,value); text(`${key}-detail`,detail);
@@ -141,7 +214,7 @@ function setContextState(label,tone='') {
 function clearRiskReward() {
   text('rr-state','NO ACTIVE SETUP');
   $('rr-grid').hidden=true; $('rr-note').hidden=true;
-  for(const id of ['rr1','rr2','rr3']) text(id,'--');
+  for(const id of ['rr1','rr2']) text(id,'--');
 }
 function renderRiskReward(levels) {
   clearRiskReward();
@@ -149,14 +222,14 @@ function renderRiskReward(levels) {
   const rounded=n=>Number(fmt(n).replace(/,/g,''));
   const entry=rounded(levels.entry), risk=Math.abs(entry-rounded(levels.sl));
   if(!positive(risk)) {text('rr-state','NOT AVAILABLE AT DISPLAY PRECISION');return;}
-  const rewards=['tp1','tp2','tp3'].map(key=>Math.abs(rounded(levels[key])-entry));
+  const rewards=['tp1','tp2'].map(key=>Math.abs(rounded(levels[key])-entry));
   if(!rewards.every(positive)) {text('rr-state','NOT AVAILABLE AT DISPLAY PRECISION');return;}
   rewards.forEach((reward,i)=>text(`rr${i+1}`,`1:${(reward/risk).toFixed(2)}`));
-  text('rr-state','REFERENCE RATIOS'); $('rr-grid').hidden=false; $('rr-note').hidden=false;
+  text('rr-state','MINIMUMS PASSED'); $('rr-grid').hidden=false; $('rr-note').hidden=false;
 }
 function clearContext(detail='AWAITING CLOSED CANDLES.') {
   for(const key of CONTEXT_KEYS) contextField(key,'--',detail);
-  text('coverage','NO ANALYSIS YET.'); text('updated','NOT UPDATED'); clearRiskReward();
+  text('coverage','NO ANALYSIS YET.'); text('updated','NOT UPDATED'); clearRiskReward(); clearStructureLevels();
 }
 function resetView() {
   clearTimeout(expiryTimer); expiryTimer=null;
@@ -173,16 +246,22 @@ function directionTone(d) {return d>0?'buy':d<0?'sell':'wait';}
 function describeStructure(c) {
   // Confirmed pivots: 2 bars on each side, last 60 closed bars only.
   // For adjacent equal extremes, use the rightmost bar rather than losing the pivot.
-  const recent=c.slice(-60), highs=[], lows=[];
-  for(let i=2;i<recent.length-2;i++) {
-    const x=recent[i], left=recent.slice(i-2,i), right=recent.slice(i+1,i+3);
-    if(left.every(b=>x.high>=b.high)&&right.every(b=>x.high>b.high)) highs.push(x.high);
-    if(left.every(b=>x.low<=b.low)&&right.every(b=>x.low<b.low)) lows.push(x.low);
-  }
+  const {highs,lows}=confirmedPivots(c,60);
   if(highs.length<2||lows.length<2) return {value:'UNCONFIRMED',detail:'NEED TWO CONFIRMED SWING HIGHS AND LOWS.',tone:'wait'};
-  const h=Math.sign(highs.at(-1)-highs.at(-2)), l=Math.sign(lows.at(-1)-lows.at(-2));
+  const h=Math.sign(highs.at(-1).price-highs.at(-2).price), l=Math.sign(lows.at(-1).price-lows.at(-2).price);
   const detail=`${h>0?'HIGHER HIGH':h<0?'LOWER HIGH':'EQUAL HIGH'} / ${l>0?'HIGHER LOW':l<0?'LOWER LOW':'EQUAL LOW'}.`;
   return h>0&&l>0?{value:'BULLISH',detail,tone:'buy'}:h<0&&l<0?{value:'BEARISH',detail,tone:'sell'}:{value:'RANGING / MIXED',detail,tone:'wait'};
+}
+const TF_LABELS={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'};
+function zoneText(z) {return !z?'NOT FOUND':fmt(z.low)===fmt(z.high)?fmt(z.low):`${fmt(z.low)} - ${fmt(z.high)}`;}
+function clearStructureLevels() {
+  text('sr-state','AWAITING DATA');
+  for(const id of ['s1','s2','r1','r2']) text(id,'--');
+}
+function renderStructureLevels(structure,tf,historical=false) {
+  text('sr-state',`${TF_LABELS[tf]} | ${historical?'HISTORICAL':'ACTIVE ZONES'}`);
+  text('s1',zoneText(structure.supports[0])); text('s2',zoneText(structure.supports[1]));
+  text('r1',zoneText(structure.resistances[0])); text('r2',zoneText(structure.resistances[1]));
 }
 function describeVolatility(a,c) {
   // Compare ATR as a percentage of close against its previous 20 readings.
@@ -216,22 +295,27 @@ function renderAnalysis(a,c,tf) {
   text('coverage',`${a.bull} BULLISH / ${a.bear} BEARISH / ${a.neutral} NEUTRAL. ${a.total}/6 VOTES AVAILABLE.${a.e200===null?` EMA 200 NOT AVAILABLE (${c.length}/200 BARS).`:''} CONTEXT LABELS DO NOT ADD VOTES.`);
   text('updated',`${c.length} CLOSED BARS | LAST CLOSE ${stamp(last.time+INTERVALS[tf])}`);
 }
-function scheduleExpiry(q,id,hasAnalysis=false) {
+function scheduleExpiry(q,id,hasAnalysis=false,candleDeadline=Infinity) {
   if (!q.fresh) return;
+  const deadline=Math.min(q.validUntil,candleDeadline);
   const invalidate=()=>{
     if(id!==requestId) return;
-    q.fresh=false;
-    renderQuote(q); setSignal('WAIT'); clearLevels(); clearRiskReward();
+    const quoteExpired=Date.now()>=q.validUntil;
+    if(quoteExpired) {q.fresh=false; renderQuote(q);}
+    setSignal('WAIT'); clearLevels(); clearRiskReward();
     setContextState(hasAnalysis?'HISTORICAL':'UNAVAILABLE','wait');
+    if(hasAnalysis) text('sr-state',`${TF_LABELS[$('timeframe').value]} | HISTORICAL`);
     if(hasAnalysis) {
-      text('status','QUOTE EXPIRED. PRESS UPDATE FOR A NEW ANALYSIS.');
-      text('explanation','WAIT: THE LAST TECHNICAL ANALYSIS IS HISTORICAL. A FRESH QUOTE IS REQUIRED FOR AN ACTIVE SETUP.');
+      text('status',`${quoteExpired?'QUOTE':'CANDLE ANALYSIS'} EXPIRED. PRESS UPDATE FOR A NEW ANALYSIS.`);
+      text('explanation','WAIT: THE LAST TECHNICAL ANALYSIS IS HISTORICAL. FRESH QUOTE AND CANDLE DATA ARE REQUIRED FOR AN ACTIVE SETUP.');
     } else {
       // Keep the candle error visible when no valid analysis ever existed.
       text('coverage','QUOTE EXPIRED. PRESS UPDATE TO RETRY BOTH DATA SOURCES.');
     }
+    // The quote can outlive the selected timeframe's candles. Expire its label separately.
+    if(!quoteExpired) expiryTimer=setTimeout(invalidate,Math.max(0,q.validUntil-Date.now())+50);
   };
-  expiryTimer=setTimeout(invalidate,Math.max(0,q.validUntil-Date.now())+50);
+  expiryTimer=setTimeout(invalidate,Math.max(0,deadline-Date.now())+50);
 }
 async function update() {
   const asset=$('asset').value, tf=$('timeframe').value;
@@ -270,22 +354,31 @@ async function update() {
     const candleAge=Date.now()-(last.time+INTERVALS[tf]);
     const candlesFresh=candleAge>=0&&candleAge<=INTERVALS[tf]*2;
     const block=!q?`QUOTE UNAVAILABLE: ${qr.reason.message}`:!q.fresh?(q.state==='closed'?'MARKET CLOSED':'QUOTE STALE OR UNVERIFIED'):!candlesFresh?'LATEST CLOSED CANDLE IS TOO OLD':null;
-    const action=block?'WAIT':a.action;
+    // Use the quote midpoint for active zones, or last close for historical context.
+    const reference=block?last.close:positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
+    const structure=findStructureLevels(c,reference,a.av);
+    renderStructureLevels(structure,tf,Boolean(block));
+    const setup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,structure):null;
+    const action=setup?.action??'WAIT';
     setSignal(action); setContextState(block?'HISTORICAL':'RECENT DATA',block?'wait':'');
     if(block) {
       text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);
       text('explanation',`WAIT: ${block}. THE CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);
+    } else if(setup&&action==='WAIT') {
+      text('status','RISK FILTER BLOCKED THE SETUP. NO ACTIVE TRADE LEVELS.');
+      text('explanation',`WAIT: ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`);
+      text('rr-state','FILTER BLOCKED');
     } else if(action==='WAIT') {
       text('status','NO HIGH-CONFLUENCE SETUP. WAIT FOR CLEARER CONDITIONS.');
       text('explanation',a.score<90?'WAIT: THE AVAILABLE FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO ACTIVE SETUP.':'WAIT: THE SETUP DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO ACTIVE SETUP.');
     } else {
-      for(const [key,value] of Object.entries(a.levels)) text(key,fmt(value));
-      renderRiskReward(a.levels);
-      text('status','SIGNAL CONDITIONS MET. REVIEW THE LEVELS BEFORE TRADING.');
-      text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} AVAILABLE FACTORS SUPPORT THIS DIRECTION. THE ENTRY IS THE LAST CLOSED CANDLE PRICE, NOT A LIVE EXECUTION PRICE.`);
+      for(const [key,value] of Object.entries(setup.levels)) text(key,fmt(value));
+      renderRiskReward(setup.levels);
+      text('status','CONFLUENCE AND RISK FILTERS PASSED. VERIFY YOUR BROKER PRICE BEFORE TRADING.');
+      text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} FACTORS AGREE. ${setup.reason} ${TF_LABELS[tf]} STRUCTURE. ENTRY USES THE FEED ${action==='BUY'?'ASK':'BID'}; SPREAD ESTIMATE ${fmt(setup.spread)}.`);
     }
     if(!block) saveHistory(asset,tf,action,a.score,q.price);
-    if(q) scheduleExpiry(q,id,true);
+    if(q) scheduleExpiry(q,id,true,block?Infinity:last.time+3*INTERVALS[tf]);
   } catch(e) {
     if(current()) {setSignal('WAIT'); clearLevels(); clearContext('ANALYSIS UNAVAILABLE.'); setContextState('UNAVAILABLE','wait'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('status',`ANALYSIS ERROR: ${e.message}`); text('explanation','NO ACTIVE SETUP GENERATED. PRESS UPDATE TO RETRY.');}
   } finally {
@@ -296,7 +389,7 @@ function readHistory() {
   try { const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]'); return Array.isArray(h)?h:[]; } catch {return [];}
 }
 function saveHistory(asset,tf,action,score,price) {
-  const h=readHistory(); h.unshift({asset,tf,action,score,price,time:new Date().toLocaleString()});
+  const h=readHistory(); h.unshift({asset,tf,action,score,price,version:6,time:new Date().toLocaleString()});
   try {localStorage.setItem(HISTORY_KEY,JSON.stringify(h.slice(0,30)));}catch {/* Storage may be disabled. */}
   renderHistory();
 }
@@ -307,7 +400,7 @@ function renderHistory() {
   for(const x of h.slice(0,12)) {
     const div=document.createElement('div'); div.className='history-item';
     const left=document.createElement('span'),right=document.createElement('span'),small=document.createElement('small'),strong=document.createElement('strong');
-    left.append(`${x.asset} / ${x.tf.toUpperCase()}`,document.createElement('br')); small.textContent=String(x.time??''); left.append(small);
+    left.append(`${x.asset} / ${x.tf.toUpperCase()}`,document.createElement('br')); small.textContent=`${String(x.time??'')} | ${x.version===6?'V6':'PRE-V6'}`; left.append(small);
     strong.className=x.action.toLowerCase(); strong.textContent=`${x.action} ${x.score}%`;
     right.append(strong,document.createElement('br'),fmt(x.price));div.append(left,right);root.append(div);
   }

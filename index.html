@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080a0d"><meta name="description" content="GOLD AND BITCOIN TECHNICAL SIGNAL ASSISTANT">
-  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=4">
-  <title>ORO & BITCOIN SIGNALS</title>
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=6">
+  <title>GOLD &amp; BTC SIGNALS</title>
 </head>
 <body>
   <main class="app-shell">
-    <header class="topbar"><div class="brand-mark">◆</div><div><p class="eyebrow">TECHNICAL SIGNAL ASSISTANT</p><h1>ORO & BITCOIN SIGNALS</h1></div><span class="live-dot" aria-label="APP READY"></span></header>
+    <header class="topbar"><div class="brand-mark">◆</div><div><p class="eyebrow">TECHNICAL SIGNAL ASSISTANT</p><h1>GOLD &amp; BTC SIGNALS</h1></div><span class="live-dot" aria-label="APP READY"></span></header>
     <section class="toolbar panel">
       <label>ASSET<select id="asset"><option value="XAUUSD">GOLD · XAUUSD</option><option value="BTCUSD">BITCOIN · BTCUSD</option></select></label>
       <label>TIMEFRAME<select id="timeframe"><option value="1m">M1</option><option value="5m" selected>M5</option><option value="15m">M15</option><option value="30m">M30</option><option value="1h">H1</option><option value="4h">H4</option><option value="1d">D1</option></select></label>
@@ -18,7 +18,7 @@
       <div class="signal-head"><div><p class="eyebrow">CURRENT SIGNAL</p><h2 id="signal">WAIT</h2></div><div class="score-wrap"><strong id="score">--%</strong><span id="score-label">CONFLUENCE SCORE*</span></div></div>
       <p id="status" class="muted">TAP UPDATE TO ANALYZE THE MARKET.</p>
       <div class="price-line"><span>MARKET PRICE</span><strong id="price">--</strong></div><p id="price-state" class="muted">WAITING FOR QUOTE</p>
-      <div class="levels"><div><span>ENTRY</span><b id="entry">--</b></div><div><span>STOP LOSS</span><b id="sl">--</b></div><div><span>TAKE PROFIT 1</span><b id="tp1">--</b></div><div><span>TAKE PROFIT 2</span><b id="tp2">--</b></div><div><span>TAKE PROFIT 3</span><b id="tp3">--</b></div></div>
+      <div class="levels"><div><span>ENTRY</span><b id="entry">--</b></div><div><span>STOP LOSS</span><b id="sl">--</b></div><div><span>TAKE PROFIT 1</span><b id="tp1">--</b></div><div><span>TAKE PROFIT 2</span><b id="tp2">--</b></div></div>
     </section>
     <section class="panel analysis-panel" aria-labelledby="analysis-title">
       <div class="section-title"><h3 id="analysis-title">SIGNAL EXPLANATION</h3><span id="context-state" class="tag">WAITING FOR DATA</span></div>
@@ -29,16 +29,21 @@
         <div><dt>VOLATILITY</dt><dd id="volatility-value" class="context-value">--</dd><dd id="volatility-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
         <div><dt>MARKET STRUCTURE</dt><dd id="structure-value" class="context-value">--</dd><dd id="structure-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
       </dl>
+      <div class="risk-reward sr-panel">
+        <div class="risk-head"><h4>SUPPORT &amp; RESISTANCE</h4><span id="sr-state">AWAITING DATA</span></div>
+        <div class="rr-grid sr-grid"><div><span>SUPPORT 1</span><b id="s1">--</b><span class="sr-next">SUPPORT 2</span><b id="s2">--</b></div><div><span>RESISTANCE 1</span><b id="r1">--</b><span class="sr-next">RESISTANCE 2</span><b id="r2">--</b></div></div>
+        <p class="muted sr-note">NEAREST UNBROKEN SWING ZONES IN THE SELECTED TIMEFRAME. MID-PRICE LEVELS.</p>
+      </div>
       <div class="risk-reward">
         <div class="risk-head"><h4>RISK-TO-REWARD</h4><span id="rr-state">NO ACTIVE SETUP</span></div>
-        <div id="rr-grid" class="rr-grid" hidden><div><span>TP1</span><b id="rr1">--</b></div><div><span>TP2</span><b id="rr2">--</b></div><div><span>TP3</span><b id="rr3">--</b></div></div>
-        <p id="rr-note" class="muted" hidden>REFERENCE ENTRY TO TARGET VS. STOP DISTANCE. BEFORE SPREAD, FEES AND SLIPPAGE.</p>
+        <div id="rr-grid" class="rr-grid" hidden><div><span>TP1</span><b id="rr1">--</b></div><div><span>TP2</span><b id="rr2">--</b></div></div>
+        <p id="rr-note" class="muted" hidden>MINIMUM TP1 1:1.50 / TP2 1:2.50. ESTIMATED CURRENT FEED SPREAD INCLUDED; FEES, SWAP AND SLIPPAGE EXCLUDED. REFRESH AND VERIFY BROKER LEVELS.</p>
       </div>
       <p id="coverage" class="analysis-note muted">NO ANALYSIS YET.</p>
       <p id="updated" class="analysis-note muted">NOT UPDATED</p>
     </section>
     <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button">CLEAR</button></div><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
-    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V4 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
+    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V6 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. V6 STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
   </main>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=6"></script>
 </body></html>

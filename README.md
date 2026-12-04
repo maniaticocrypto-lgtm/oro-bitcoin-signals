@@ -1,33 +1,43 @@
-# ORO & BITCOIN SIGNALS - V4 UNIFIED SIGNAL EXPLANATION
+# GOLD & BTC SIGNALS - V6 STRUCTURE & RISK FILTER
 
 ## WHAT CHANGED
-The separate Indicator Dashboard is removed. The existing Signal Explanation now combines a concise BUY/SELL/WAIT reason with market trend, momentum, relative volatility, market structure and risk-to-reward ratios. The existing dark/gold design, price feed, asset/timeframe choices, signal history and PWA are retained. Existing history remains in the same local storage key.
+V6 keeps the V5 name, black/gold design, Biquote endpoints, XAUUSD/BTCUSD, seven timeframes, two take profits, local history and unified Signal Explanation. The existing indicator calculations and 90% directional confluence rule are unchanged. A high-confluence BUY/SELL bias is no longer enough for an active signal: a separate structure and risk-to-reward filter must pass. Fixed ATR-multiple trade levels are removed.
 
-The V3 quote parser, closed-candle parser, indicator calculations, six possible votes, 90% confluence rule and ATR-based entry/SL/TP calculations are unchanged. The V4 descriptive context does not change the votes or create additional trade signals. The displayed confluence score is not a win probability.
+## STRUCTURE AND LEVEL SELECTION
+- All support/resistance zones use only the selected timeframe's valid closed candles, up to the last 120. A confirmed swing requires two bars on both sides. Equal neighboring extremes use the rightmost qualifying bar. No open candle, other timeframe or invented level is used.
+- A swing high is discarded if a later closed candle closes above it; a swing low is discarded if a later closed candle closes below it. No support/resistance role reversal is assumed. For fresh analysis, support must be below the current bid/ask midpoint and resistance above it. Historical analysis uses the last closed candle instead.
+- Similar active pivots are grouped into zones with maximum width 0.25 ATR(14) (minimum tolerance 0.01 price units). Zones are sorted by proximity to the current reference, not merely by the date of the pivot. SUPPORT 1/RESISTANCE 1 are closest; SUPPORT 2/RESISTANCE 2 are the next distinct zones. They may not exist. Displayed zone ranges represent midpoint candle prices, not broker order levels.
+- BUY: stop behind the lowest edge of the nearest support zone; TP1 and TP2 before the lower edges of the two nearest resistance zones. SELL: stop beyond the highest edge of the nearest resistance; TP1 and TP2 before the upper edges of the two nearest support zones.
+- Stop buffer: 0.20 ATR(14), minimum 0.01. Target buffer: 0.10 ATR(14), minimum 0.01. The actual reference stop distance must also be at least 0.50 ATR. No stop is tightened or target extended just to meet a ratio; no nearer target is skipped. If sufficient distinct zones are unavailable or levels are invalid, the action is WAIT.
 
-## HOW TO READ THE NEW CONTEXT
-- MARKET TREND: EMA 20 versus EMA 50. Sideways/neutral when their separation is no more than 0.25 ATR; the details explain the EMA relationships, including the last closed price versus EMA 20 and EMA 200 when available.
-- MOMENTUM: strong directional momentum when the existing RSI and MACD votes agree; moderate when one is directional and the other neutral without extreme RSI; otherwise weak/mixed. RSI above 70 or below 30 is shown explicitly. These are descriptive rules, not calibrated probabilities.
-- VOLATILITY: current ATR 14 divided by the last close, relative to the median of the previous 20 such readings. LOW below 0.80x; HIGH above 1.25x; otherwise NORMAL. Unclassified if a usable baseline is unavailable. This is relative to the selected asset/timeframe, not an absolute risk measure.
-- MARKET STRUCTURE: compares the last two confirmed swing highs and lows within the last 60 closed candles. Each swing requires two bars on either side; ties use the rightmost qualifying extreme. Higher highs and higher lows = bullish; lower highs and lower lows = bearish; other combinations = ranging/mixed. If there are too few confirmed swings the structure is unconfirmed, not guessed.
-- RISK-TO-REWARD: each target distance divided by the stop distance, based on the displayed reference entry and levels, before spread, fees and slippage. Ratios are hidden when there is no active setup, when data is stale/closed/unavailable, or when displayed level precision does not permit a meaningful ratio.
-- RECENT DATA indicates the quote and closed candles passed V3 freshness checks at analysis. HISTORICAL means context is not an active trade setup; UNAVAILABLE means valid analysis could not be completed. The vote coverage and last closed candle timestamp remain visible. EMA 200 is not counted when fewer than 200 closed bars are available.
+## EXECUTION REFERENCE AND RISK FILTER
+Biquote candles are based on midpoint prices and quote responses provide bid and ask. The new reference entry is the current feed ask for BUY and bid for SELL, rather than the last closed candle price. Stops and targets are converted from midpoint structure to an estimated exit-side quote by shifting half the current spread (subtract for BUY, add for SELL). Entry and exits are rounded conservatively to the app's two-decimal display precision. A valid fresh bid and ask are required for an active setup. Market price still appears if only a valid midpoint is available. No orders are placed.
+
+Risk = absolute difference between the reference entry and SL. Reward = absolute difference between the reference entry and each TP. Reward-to-risk = reward / risk. Ratios are based on the displayed rounded prices and exclude commissions, financing, and slippage; the feed spread is estimated at the time of analysis and may change. The filter tests exact cent distances, not the rounded ratio label:
+- TP1 minimum 1:1.50 (potential gross reward at least 1.5 times the reference risk).
+- TP2 minimum 1:2.50 (potential gross reward at least 2.5 times the reference risk).
+- BOTH must pass. These are deliberately conservative design defaults, NOT empirically validated or optimal thresholds.
+- If even a 100% confluence bias fails, show WAIT and the specific risk/structure reason. Active entry, SL, TP1, TP2 and ratio cards are cleared. If both target ratios are calculable but insufficient, they are reported in the explanation as rejected candidates, not active targets.
+
+This filter can substantially reduce signal frequency, particularly in strong trends making new highs/lows, with sparse history, or when the closest opposing level leaves inadequate reward. WAIT is expected and is not an API error. Profitability, hit rate, loss size and positive expectancy are not guaranteed. The ratios do not determine lot size or account risk. The user must verify broker prices, trading costs, stop distance and position size. Gap/slippage can exceed the stop loss. The app is manual analysis only; no auto execution, portfolio management or guarantee of outcomes.
+
+## INTERFACE AND DATA SAFETY
+- SIGNAL EXPLANATION retains market trend, momentum, relative volatility and market structure from V5; it now includes the selected timeframe's support/resistance zones and shows the risk filter result.
+- Existing stale/closed quote and candle freshness checks remain. The active setup expires at the earlier of quote expiration (5 minutes maximum) or the selected timeframe's existing candle freshness limit (2 intervals after its last close). Press UPDATE for new data. No additional background polling was added.
+- EMA 200 remains unavailable when fewer than 200 closed bars are returned. The confluence score measures available technical votes, not probability of profit.
+- History uses the existing storage key. New records are labeled V6; older records are labeled PRE-V6 because they were not screened by the V6 filter. Historical entries are observations, not backtest results or execution records.
+- New service-worker cache and CSS/JS query strings use v6. Existing repository URL and manifest name stay unchanged.
 
 ## TEST LOCALLY BEFORE DEPLOYING (WINDOWS)
-1. Extract this ZIP into a separate folder, keeping your working V3 files as a backup.
-2. Open that folder in File Explorer, click the address bar, type `cmd` and press Enter.
+1. Extract this ZIP into a separate folder. Keep working V5 files as backup.
+2. Open the extracted folder in File Explorer; type `cmd` in the address bar and press Enter.
 3. Run `python -m http.server 8766 --bind 127.0.0.1`.
-4. Open `http://127.0.0.1:8766/` in Chrome or Edge. Keep the command window open.
-5. Verify MARKET PRICE and quote state/timestamp for GOLD and BITCOIN, then switch timeframes. Confirm the new SIGNAL EXPLANATION fields populate and the old INDICATOR DASHBOARD is gone. A WAIT result is valid; it must not show active trade levels or R:R values. A closed market may show its last indicative quote and historical context.
-6. Check the footer says V4. Stop the local server with Ctrl+C when finished.
+4. Open `http://127.0.0.1:8766/` in Chrome or Edge. Keep the terminal open.
+5. Verify prices, quote state, V6 footer, both assets and all desired timeframes. Check that the SUPPORT & RESISTANCE section changes with the selected TF. An active signal must show both ratios meeting the minimums. WAIT must show no active trading levels; read the explanation to identify the reason.
+6. Stop the local server with Ctrl+C when finished.
 
 ## UPDATE ON GITHUB PAGES (AFTER LOCAL VERIFICATION)
-1. Open the `oro-bitcoin-signals` repository on GitHub.
-2. Upload the seven extracted files directly to the repository root (not the ZIP or its containing folder) and commit them, replacing matching filenames.
-3. Once GitHub Pages publishes the commit, open the website in Chrome, refresh, then close and reopen the installed PWA. Check the footer shows V4. The service worker uses a new V4 cache and versioned CSS/JS URLs. If the old version remains, refresh the website again after the service worker updates.
+Upload all seven extracted files to the root of the existing `oro-bitcoin-signals` repository and commit them, replacing matching files. Do not upload the ZIP itself. When GitHub Pages publishes, refresh the website and reopen the installed PWA. Verify the footer says V6. If the old version persists, refresh again after the service worker updates. Keep V5 until verified. The URL and application name are unchanged; clearing site data can delete local history.
 
-## TEST STATUS
-JavaScript syntax checks passed. V3 quote parsing and analysis source was compared directly with V4 and is unchanged. Browser DOM tests in Chromium with inline app files and mocked quote/candle responses passed 42 combinations: both assets, all seven timeframes, BUY/SELL/WAIT. Additional checks passed for risk-to-reward arithmetic, bullish/bearish structure, normal/high volatility, stale and closed quotes, failed quote/candle requests, insufficient history, missing EMA 200, quote expiry, local history behavior and responsive widths of 320, 360, 390 and 768 px. A mobile rendering was visually inspected. Browser navigation to the local server was blocked by the test environment, so end-to-end live feed, installed service-worker behavior and deployment remain to be verified on your own connection. Mock market data is not included in the application.
-
-## DATA / RISK
-The Biquote feed and endpoints remain the same as V3. Provider data is indicative, may be delayed or different from your broker, and may have limited historical coverage. Confirm prices and levels in your own broker terminal. The app is analysis-only, not an automated trading system. It does not guarantee returns. Manual UPDATE, initial page load and asset/timeframe selection request data; no background polling was added.
+## TEST STATUS AND LIMITATIONS
+24 deterministic unit cases passed, plus a separate sequential candle/quote expiration test. The V5 and V6 directional votes and indicator values matched across 12,000 reproducible synthetic candle histories. All 141 mocked Chromium UI scenarios passed for both assets and all seven timeframes, including BUY, SELL, WAIT, inadequate reward, missing spread, stale/closed market, failed requests and 320/360px mobile layouts. The browser test used inline local application content and mocked Biquote responses because navigation to a local test server was blocked in the environment. Live data, actual local server/PWA cache behavior, deployment, broker execution and historical profitability have NOT been verified. Synthetic tests only validate logic; they are not a market backtest. Biquote API reference: https://biquote.io/docs/.
