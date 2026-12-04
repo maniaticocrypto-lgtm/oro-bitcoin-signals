@@ -211,27 +211,12 @@ function contextField(key,value,detail,tone='') {
 function setContextState(label,tone='') {
   text('context-state',label); $('context-state').className=`tag${tone?' '+tone:''}`;
 }
-function clearRiskReward() {
-  text('rr-state','NO ACTIVE SETUP');
-  $('rr-grid').hidden=true; $('rr-note').hidden=true;
-  for(const id of ['rr1','rr2']) text(id,'--');
-}
-function renderRiskReward(levels) {
-  clearRiskReward();
-  // Calculate against displayed two-decimal reference levels, not a broker fill.
-  const rounded=n=>Number(fmt(n).replace(/,/g,''));
-  const entry=rounded(levels.entry), risk=Math.abs(entry-rounded(levels.sl));
-  if(!positive(risk)) {text('rr-state','NOT AVAILABLE AT DISPLAY PRECISION');return;}
-  const rewards=['tp1','tp2'].map(key=>Math.abs(rounded(levels[key])-entry));
-  if(!rewards.every(positive)) {text('rr-state','NOT AVAILABLE AT DISPLAY PRECISION');return;}
-  rewards.forEach((reward,i)=>text(`rr${i+1}`,`1:${(reward/risk).toFixed(2)}`));
-  text('rr-state','MINIMUMS PASSED'); $('rr-grid').hidden=false; $('rr-note').hidden=false;
-}
 function clearContext(detail='AWAITING CLOSED CANDLES.') {
   for(const key of CONTEXT_KEYS) contextField(key,'--',detail);
-  text('coverage','NO ANALYSIS YET.'); text('updated','NOT UPDATED'); clearRiskReward(); clearStructureLevels();
+  text('coverage','NO ANALYSIS YET.'); text('updated','NOT UPDATED');
 }
 function resetView() {
+  setConnection('connecting');
   clearTimeout(expiryTimer); expiryTimer=null;
   setSignal('WAIT'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('price','--'); text('price-state','FETCHING QUOTE...'); clearLevels();
   text('status','FETCHING MARKET DATA AND CALCULATING INDICATORS...'); setContextState('WAITING FOR DATA'); text('explanation','ANALYZING THE MARKET...'); clearContext();
@@ -239,7 +224,7 @@ function resetView() {
 function quoteLabel(q) {
   return `${q.fresh?'RECENT MID QUOTE':q.state==='closed'?'MARKET CLOSED / LAST MID QUOTE':'STALE OR UNVERIFIED MID QUOTE'} | BIQUOTE | ${stamp(q.time)}`;
 }
-function renderQuote(q) { text('price',fmt(q.price)); text('price-state',quoteLabel(q)); }
+function renderQuote(q) { text('price',fmt(q.price)); text('price-state',quoteLabel(q)); setConnection(q.fresh?'fresh':q.state==='closed'?'closed':'stale'); }
 function relation(a,b) {return a>b?'ABOVE':a<b?'BELOW':'AT';}
 function directionWord(d) {return d>0?'BULLISH':d<0?'BEARISH':'NEUTRAL';}
 function directionTone(d) {return d>0?'buy':d<0?'sell':'wait';}
@@ -253,16 +238,6 @@ function describeStructure(c) {
   return h>0&&l>0?{value:'BULLISH',detail,tone:'buy'}:h<0&&l<0?{value:'BEARISH',detail,tone:'sell'}:{value:'RANGING / MIXED',detail,tone:'wait'};
 }
 const TF_LABELS={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'};
-function zoneText(z) {return !z?'NOT FOUND':fmt(z.low)===fmt(z.high)?fmt(z.low):`${fmt(z.low)} - ${fmt(z.high)}`;}
-function clearStructureLevels() {
-  text('sr-state','AWAITING DATA');
-  for(const id of ['s1','s2','r1','r2']) text(id,'--');
-}
-function renderStructureLevels(structure,tf,historical=false) {
-  text('sr-state',`${TF_LABELS[tf]} | ${historical?'HISTORICAL':'ACTIVE ZONES'}`);
-  text('s1',zoneText(structure.supports[0])); text('s2',zoneText(structure.supports[1]));
-  text('r1',zoneText(structure.resistances[0])); text('r2',zoneText(structure.resistances[1]));
-}
 function describeVolatility(a,c) {
   // Compare ATR as a percentage of close against its previous 20 readings.
   // The latest reading is excluded from the baseline.
@@ -302,12 +277,11 @@ function scheduleExpiry(q,id,hasAnalysis=false,candleDeadline=Infinity) {
     if(id!==requestId) return;
     const quoteExpired=Date.now()>=q.validUntil;
     if(quoteExpired) {q.fresh=false; renderQuote(q);}
-    setSignal('WAIT'); clearLevels(); clearRiskReward();
+    setSignal('WAIT'); clearLevels();
     setContextState(hasAnalysis?'HISTORICAL':'UNAVAILABLE','wait');
-    if(hasAnalysis) text('sr-state',`${TF_LABELS[$('timeframe').value]} | HISTORICAL`);
     if(hasAnalysis) {
       text('status',`${quoteExpired?'QUOTE':'CANDLE ANALYSIS'} EXPIRED. PRESS UPDATE FOR A NEW ANALYSIS.`);
-      text('explanation','WAIT: THE LAST TECHNICAL ANALYSIS IS HISTORICAL. FRESH QUOTE AND CANDLE DATA ARE REQUIRED FOR AN ACTIVE SETUP.');
+      text('explanation','WAIT: THE LAST TECHNICAL ANALYSIS IS HISTORICAL. FRESH QUOTE AND CANDLE DATA ARE REQUIRED BEFORE A NEW TRADE SIGNAL.');
     } else {
       // Keep the candle error visible when no valid analysis ever existed.
       text('coverage','QUOTE EXPIRED. PRESS UPDATE TO RETRY BOTH DATA SOURCES.');
@@ -338,6 +312,7 @@ async function update() {
     const last=c.at(-1);
     if(q&&q.fresh&&Date.now()>=q.validUntil) {q.fresh=false;renderQuote(q);}
     if(!q) {
+      setConnection('error');
       text('price',last?fmt(last.close):'--');
       text('price-state',last?`HISTORICAL CANDLE CLOSE ONLY | ${stamp(last.time+INTERVALS[tf])}`:'QUOTE UNAVAILABLE');
     }
@@ -357,7 +332,6 @@ async function update() {
     // Use the quote midpoint for active zones, or last close for historical context.
     const reference=block?last.close:positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
     const structure=findStructureLevels(c,reference,a.av);
-    renderStructureLevels(structure,tf,Boolean(block));
     const setup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,structure):null;
     const action=setup?.action??'WAIT';
     setSignal(action); setContextState(block?'HISTORICAL':'RECENT DATA',block?'wait':'');
@@ -365,22 +339,20 @@ async function update() {
       text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);
       text('explanation',`WAIT: ${block}. THE CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);
     } else if(setup&&action==='WAIT') {
-      text('status','RISK FILTER BLOCKED THE SETUP. NO ACTIVE TRADE LEVELS.');
+      text('status','RISK FILTER BLOCKED THE TRADE. NO TRADE SIGNAL.');
       text('explanation',`WAIT: ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`);
-      text('rr-state','FILTER BLOCKED');
     } else if(action==='WAIT') {
-      text('status','NO HIGH-CONFLUENCE SETUP. WAIT FOR CLEARER CONDITIONS.');
-      text('explanation',a.score<90?'WAIT: THE AVAILABLE FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO ACTIVE SETUP.':'WAIT: THE SETUP DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO ACTIVE SETUP.');
+      text('status','NO HIGH-CONFLUENCE SIGNAL. WAIT FOR CLEARER CONDITIONS.');
+      text('explanation',a.score<90?'WAIT: THE AVAILABLE FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO TRADE SIGNAL.':'WAIT: THE MARKET DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO TRADE SIGNAL.');
     } else {
       for(const [key,value] of Object.entries(setup.levels)) text(key,fmt(value));
-      renderRiskReward(setup.levels);
       text('status','CONFLUENCE AND RISK FILTERS PASSED. VERIFY YOUR BROKER PRICE BEFORE TRADING.');
-      text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} FACTORS AGREE. ${setup.reason} ${TF_LABELS[tf]} STRUCTURE. ENTRY USES THE FEED ${action==='BUY'?'ASK':'BID'}; SPREAD ESTIMATE ${fmt(setup.spread)}.`);
+      text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} FACTORS AGREE. ${setup.reason} ${TF_LABELS[tf]} STRUCTURE. ENTRY USES THE FEED ${action==='BUY'?'ASK':'BID'}; SPREAD ESTIMATE ${fmt(setup.spread)}. ESTIMATED RISK-TO-REWARD: TP1 1:${setup.ratios[0].toFixed(2)} / TP2 1:${setup.ratios[1].toFixed(2)}.`);
     }
     if(!block) saveHistory(asset,tf,action,a.score,q.price);
     if(q) scheduleExpiry(q,id,true,block?Infinity:last.time+3*INTERVALS[tf]);
   } catch(e) {
-    if(current()) {setSignal('WAIT'); clearLevels(); clearContext('ANALYSIS UNAVAILABLE.'); setContextState('UNAVAILABLE','wait'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('status',`ANALYSIS ERROR: ${e.message}`); text('explanation','NO ACTIVE SETUP GENERATED. PRESS UPDATE TO RETRY.');}
+    if(current()) {if($('connection').dataset.state==='connecting') setConnection('error'); setSignal('WAIT'); clearLevels(); clearContext('ANALYSIS UNAVAILABLE.'); setContextState('UNAVAILABLE','wait'); text('score','--%'); text('score-label','CONFLUENCE SCORE*'); text('status',`ANALYSIS ERROR: ${e.message}`); text('explanation','NO TRADE SIGNAL GENERATED. PRESS UPDATE TO RETRY.');}
   } finally {
     if(current()) { $('refresh').disabled=false; activeRequest=null; }
   }
@@ -389,7 +361,7 @@ function readHistory() {
   try { const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]'); return Array.isArray(h)?h:[]; } catch {return [];}
 }
 function saveHistory(asset,tf,action,score,price) {
-  const h=readHistory(); h.unshift({asset,tf,action,score,price,version:6,time:new Date().toLocaleString()});
+  const h=readHistory(); h.unshift({asset,tf,action,score,price,version:8,time:new Date().toLocaleString()});
   try {localStorage.setItem(HISTORY_KEY,JSON.stringify(h.slice(0,30)));}catch {/* Storage may be disabled. */}
   renderHistory();
 }
@@ -400,7 +372,7 @@ function renderHistory() {
   for(const x of h.slice(0,12)) {
     const div=document.createElement('div'); div.className='history-item';
     const left=document.createElement('span'),right=document.createElement('span'),small=document.createElement('small'),strong=document.createElement('strong');
-    left.append(`${x.asset} / ${x.tf.toUpperCase()}`,document.createElement('br')); small.textContent=`${String(x.time??'')} | ${x.version===6?'V6':'PRE-V6'}`; left.append(small);
+    left.append(`${x.asset} / ${x.tf.toUpperCase()}`,document.createElement('br')); small.textContent=`${String(x.time??'')} | ${x.version===8?'V8':x.version===7?'V7':x.version===6?'V6':'PRE-V6'}`; left.append(small);
     strong.className=x.action.toLowerCase(); strong.textContent=`${x.action} ${x.score}%`;
     right.append(strong,document.createElement('br'),fmt(x.price));div.append(left,right);root.append(div);
   }
@@ -409,6 +381,10 @@ $('refresh').addEventListener('click',update);
 $('asset').addEventListener('change',update);
 $('timeframe').addEventListener('change',update);
 $('clear-history').addEventListener('click',()=>{try{localStorage.removeItem(HISTORY_KEY);}catch{} renderHistory();});
+const launchParams=new URLSearchParams(location.search);
+if(['XAUUSD','BTCUSD'].includes(launchParams.get('asset'))&&Object.hasOwn(INTERVALS,launchParams.get('tf'))) {
+  $('asset').value=launchParams.get('asset'); $('timeframe').value=launchParams.get('tf');
+}
 renderHistory(); update();
 if('serviceWorker' in navigator) {
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}));

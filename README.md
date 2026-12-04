@@ -1,12 +1,17 @@
-# GOLD & BTC SIGNALS - V6 STRUCTURE & RISK FILTER
+# GOLD & BTC SIGNALS - V8
 
-## WHAT CHANGED
-V6 keeps the V5 name, black/gold design, Biquote endpoints, XAUUSD/BTCUSD, seven timeframes, two take profits, local history and unified Signal Explanation. The existing indicator calculations and 90% directional confluence rule are unchanged. A high-confluence BUY/SELL bias is no longer enough for an active signal: a separate structure and risk-to-reward filter must pass. Fixed ATR-multiple trade levels are removed.
+## What's new
+- Keep CURRENT SIGNAL, SIGNAL EXPLANATION and RECENT SIGNAL HISTORY. Support/resistance stays internal; no extra risk or support/resistance dashboard.
+- HIGH-IMPACT NEWS: one event name and a countdown in whole minutes. Uses the documented public Biquote economic calendar endpoint with US/high filters and client-side checks. Scheduled US releases are the pilot's relevance filter for both assets. The earliest upcoming high-impact indicator/event is shown, never low/medium events or holidays. Simultaneous events are resolved alphabetically; no second row. At the scheduled release time (not a confirmed publication), clear it and select the next event. Poll calendar every 60 seconds while open; countdown updates locally. No forecasts, actuals, extra details, or invented data. Calendar failures are independent of price analysis. Cached calendar may be used for up to 3 minutes, then shows CALENDAR UNAVAILABLE.
+- Compact header: market session name only, beside the quote-status dot; no SESSION suffix. Local-market timezone/DST rules, indicative weekday windows (Sydney 08:00-17:00, Tokyo 09:00-18:00, London and New York 08:00-17:00). London/New York overlap has priority. Where Asian/Sydney overlap, show ASIAN. OFF HOURS or CRYPTO 24/7 when none apply. Session labels are not exact broker trading hours or holiday schedules.
+- Dot is now functional: green fresh quote, yellow connecting/stale/unverified, red missing quote, gray provider market closed. Green refers to quote freshness, not a qualified signal.
+- Bell opens a small opt-in notification settings dialog. TEST DEVICE NOTIFICATION asks for permission and requests a local OS notification using the service worker. TEST CLOUD PUSH requires the separate private Worker deployed and paired. No background scanning or trade alerts until the backend is deployed. The notification pilot covers new qualified BUY/SELL only, not TP/SL tracking, news alerts or manual positions. No automated trading.
+- Existing GitHub URL, app name, history storage key and V7 trading math are unchanged. V8 cache plus versioned scripts and styles. Existing V6/V7 history labels preserved.
 
 ## STRUCTURE AND LEVEL SELECTION
 - All support/resistance zones use only the selected timeframe's valid closed candles, up to the last 120. A confirmed swing requires two bars on both sides. Equal neighboring extremes use the rightmost qualifying bar. No open candle, other timeframe or invented level is used.
 - A swing high is discarded if a later closed candle closes above it; a swing low is discarded if a later closed candle closes below it. No support/resistance role reversal is assumed. For fresh analysis, support must be below the current bid/ask midpoint and resistance above it. Historical analysis uses the last closed candle instead.
-- Similar active pivots are grouped into zones with maximum width 0.25 ATR(14) (minimum tolerance 0.01 price units). Zones are sorted by proximity to the current reference, not merely by the date of the pivot. SUPPORT 1/RESISTANCE 1 are closest; SUPPORT 2/RESISTANCE 2 are the next distinct zones. They may not exist. Displayed zone ranges represent midpoint candle prices, not broker order levels.
+- Similar active pivots are grouped into zones with maximum width 0.25 ATR(14) (minimum tolerance 0.01 price units). Zones are sorted by proximity to the current reference, not merely by the date of the pivot. The closest and second-closest distinct zones are used internally. They may not exist. Zone prices represent midpoint candle prices, not broker order levels, and are not displayed.
 - BUY: stop behind the lowest edge of the nearest support zone; TP1 and TP2 before the lower edges of the two nearest resistance zones. SELL: stop beyond the highest edge of the nearest resistance; TP1 and TP2 before the upper edges of the two nearest support zones.
 - Stop buffer: 0.20 ATR(14), minimum 0.01. Target buffer: 0.10 ATR(14), minimum 0.01. The actual reference stop distance must also be at least 0.50 ATR. No stop is tightened or target extended just to meet a ratio; no nearer target is skipped. If sufficient distinct zones are unavailable or levels are invalid, the action is WAIT.
 
@@ -17,27 +22,24 @@ Risk = absolute difference between the reference entry and SL. Reward = absolute
 - TP1 minimum 1:1.50 (potential gross reward at least 1.5 times the reference risk).
 - TP2 minimum 1:2.50 (potential gross reward at least 2.5 times the reference risk).
 - BOTH must pass. These are deliberately conservative design defaults, NOT empirically validated or optimal thresholds.
-- If even a 100% confluence bias fails, show WAIT and the specific risk/structure reason. Active entry, SL, TP1, TP2 and ratio cards are cleared. If both target ratios are calculable but insufficient, they are reported in the explanation as rejected candidates, not active targets.
+- If even a 100% confluence bias fails, show WAIT and the specific risk/structure reason. Active entry, SL, TP1 and TP2 are cleared. No accepted-trade ratios are shown. If both target ratios are calculable but insufficient, they are reported in the explanation as rejected candidates, not active targets.
 
 This filter can substantially reduce signal frequency, particularly in strong trends making new highs/lows, with sparse history, or when the closest opposing level leaves inadequate reward. WAIT is expected and is not an API error. Profitability, hit rate, loss size and positive expectancy are not guaranteed. The ratios do not determine lot size or account risk. The user must verify broker prices, trading costs, stop distance and position size. Gap/slippage can exceed the stop loss. The app is manual analysis only; no auto execution, portfolio management or guarantee of outcomes.
 
-## INTERFACE AND DATA SAFETY
-- SIGNAL EXPLANATION retains market trend, momentum, relative volatility and market structure from V5; it now includes the selected timeframe's support/resistance zones and shows the risk filter result.
-- Existing stale/closed quote and candle freshness checks remain. The active setup expires at the earlier of quote expiration (5 minutes maximum) or the selected timeframe's existing candle freshness limit (2 intervals after its last close). Press UPDATE for new data. No additional background polling was added.
-- EMA 200 remains unavailable when fewer than 200 closed bars are returned. The confluence score measures available technical votes, not probability of profit.
-- History uses the existing storage key. New records are labeled V6; older records are labeled PRE-V6 because they were not screened by the V6 filter. Historical entries are observations, not backtest results or execution records.
-- New service-worker cache and CSS/JS query strings use v6. Existing repository URL and manifest name stay unchanged.
+## Test V8 locally before uploading
+1. Extract the website ZIP into a new folder. Keep the working V7 files.
+2. Open that folder, type cmd in the Explorer address bar, then run `python -m http.server 8766 --bind 127.0.0.1`.
+3. In Chrome/Edge, open http://127.0.0.1:8766/. Verify both assets, prices, all timeframes, the footer (V8), the compact header and news event/countdown. The actual provider may return no events, or be unavailable. No other panel depends on the calendar.
+4. Tap the bell and TEST DEVICE NOTIFICATION. Allow notifications. It should request a test notification marked NO TRADE SIGNAL. Localhost is a secure context on the same computer; a phone connected to an unsecured LAN HTTP address may not support push.
+5. Stop the local server with Ctrl+C.
 
-## TEST LOCALLY BEFORE DEPLOYING (WINDOWS)
-1. Extract this ZIP into a separate folder. Keep working V5 files as backup.
-2. Open the extracted folder in File Explorer; type `cmd` in the address bar and press Enter.
-3. Run `python -m http.server 8766 --bind 127.0.0.1`.
-4. Open `http://127.0.0.1:8766/` in Chrome or Edge. Keep the terminal open.
-5. Verify prices, quote state, V6 footer, both assets and all desired timeframes. Check that the SUPPORT & RESISTANCE section changes with the selected TF. An active signal must show both ratios meeting the minimums. WAIT must show no active trading levels; read the explanation to identify the reason.
-6. Stop the local server with Ctrl+C when finished.
+## Update GitHub Pages after testing
+Upload all eight extracted website files to the root of the existing `oro-bitcoin-signals` repository, replacing matching files and adding extras.js. Do not upload the ZIP or the separate backend folder. Wait for GitHub Pages to publish, refresh the PWA, verify V8 in the footer. Do not clear site data unless necessary (may erase local signal history). On the phone, tap the bell and repeat TEST DEVICE NOTIFICATION on the HTTPS website. On iOS/iPadOS 16.4+, add the web app to the Home Screen and open it from there before asking permission. On Android use a compatible browser such as Chrome. Notification permissions, OS focus modes, force-stopped browsers and network availability may affect delivery.
 
-## UPDATE ON GITHUB PAGES (AFTER LOCAL VERIFICATION)
-Upload all seven extracted files to the root of the existing `oro-bitcoin-signals` repository and commit them, replacing matching files. Do not upload the ZIP itself. When GitHub Pages publishes, refresh the website and reopen the installed PWA. Verify the footer says V6. If the old version persists, refresh again after the service worker updates. Keep V5 until verified. The URL and application name are unchanged; clearing site data can delete local history.
+## Cloud alerts (optional separate package)
+See the separate Cloud Alerts ZIP and its README for deployment. The private Cloudflare Worker must be deployed and paired before TEST CLOUD PUSH can send a real remote notification. No secrets belong on GitHub. No MT5 or AURUM connections are required. The scheduled scanner uses the same V7 calculation functions and freshness gates, checks both symbols at staggered intervals, and sends only newly qualified directions. Clicking a push opens a fresh analysis for the corresponding asset/timeframe, not a live trade order. Delayed or failed deliveries are possible. The free Worker CPU quota and live provider access have not been verified; no zero-cost or uninterrupted-delivery guarantee.
 
-## TEST STATUS AND LIMITATIONS
-24 deterministic unit cases passed, plus a separate sequential candle/quote expiration test. The V5 and V6 directional votes and indicator values matched across 12,000 reproducible synthetic candle histories. All 141 mocked Chromium UI scenarios passed for both assets and all seven timeframes, including BUY, SELL, WAIT, inadequate reward, missing spread, stale/closed market, failed requests and 320/360px mobile layouts. The browser test used inline local application content and mocked Biquote responses because navigation to a local test server was blocked in the environment. Live data, actual local server/PWA cache behavior, deployment, broker execution and historical profitability have NOT been verified. Synthetic tests only validate logic; they are not a market backtest. Biquote API reference: https://biquote.io/docs/.
+## Verification
+142 existing mocked browser regression scenarios passed, including BUY/SELL/WAIT, risk filter, missing data, stale/closed markets, both symbols and all seven timeframes. Separate inline Chromium tests passed for the new single-event filtering/countdown rollover, quote status colors, mobile layout (320/360/760 px), and simulated notification button interaction. The container's actual navigation is blocked by administrator policy and its external DNS cannot reach Biquote; we could not verify live calendar/price connectivity, service-worker registration in a real origin, actual OS notification delivery or the installed PWA upgrade. A local test fixture is not a live quote or a market backtest. Cloud deployment and phone push delivery require user-side verification.
+
+References: https://biquote.io/docs/ ; https://developer.mozilla.org/en-US/docs/Web/API/Push_API ; https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/ .

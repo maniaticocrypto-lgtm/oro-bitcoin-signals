@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080a0d"><meta name="description" content="GOLD AND BITCOIN TECHNICAL SIGNAL ASSISTANT">
-  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=6">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=8">
   <title>GOLD &amp; BTC SIGNALS</title>
 </head>
 <body>
   <main class="app-shell">
-    <header class="topbar"><div class="brand-mark">◆</div><div><p class="eyebrow">TECHNICAL SIGNAL ASSISTANT</p><h1>GOLD &amp; BTC SIGNALS</h1></div><span class="live-dot" aria-label="APP READY"></span></header>
+    <header class="topbar"><div class="brand-mark">◆</div><div><p class="eyebrow">TECHNICAL SIGNAL ASSISTANT</p><h1>GOLD &amp; BTC SIGNALS</h1></div><div class="header-status"><div class="market-session"><span id="session-name">--</span><span id="connection" class="live-dot" data-state="connecting" role="status" aria-label="CONNECTING" title="CONNECTING"></span></div><button id="alerts-open" class="bell-button" aria-label="Notification settings" title="NOTIFICATIONS"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button></div></header>
     <section class="toolbar panel">
       <label>ASSET<select id="asset"><option value="XAUUSD">GOLD · XAUUSD</option><option value="BTCUSD">BITCOIN · BTCUSD</option></select></label>
       <label>TIMEFRAME<select id="timeframe"><option value="1m">M1</option><option value="5m" selected>M5</option><option value="15m">M15</option><option value="30m">M30</option><option value="1h">H1</option><option value="4h">H4</option><option value="1d">D1</option></select></label>
@@ -29,21 +29,13 @@
         <div><dt>VOLATILITY</dt><dd id="volatility-value" class="context-value">--</dd><dd id="volatility-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
         <div><dt>MARKET STRUCTURE</dt><dd id="structure-value" class="context-value">--</dd><dd id="structure-detail" class="context-detail">AWAITING CLOSED CANDLES.</dd></div>
       </dl>
-      <div class="risk-reward sr-panel">
-        <div class="risk-head"><h4>SUPPORT &amp; RESISTANCE</h4><span id="sr-state">AWAITING DATA</span></div>
-        <div class="rr-grid sr-grid"><div><span>SUPPORT 1</span><b id="s1">--</b><span class="sr-next">SUPPORT 2</span><b id="s2">--</b></div><div><span>RESISTANCE 1</span><b id="r1">--</b><span class="sr-next">RESISTANCE 2</span><b id="r2">--</b></div></div>
-        <p class="muted sr-note">NEAREST UNBROKEN SWING ZONES IN THE SELECTED TIMEFRAME. MID-PRICE LEVELS.</p>
-      </div>
-      <div class="risk-reward">
-        <div class="risk-head"><h4>RISK-TO-REWARD</h4><span id="rr-state">NO ACTIVE SETUP</span></div>
-        <div id="rr-grid" class="rr-grid" hidden><div><span>TP1</span><b id="rr1">--</b></div><div><span>TP2</span><b id="rr2">--</b></div></div>
-        <p id="rr-note" class="muted" hidden>MINIMUM TP1 1:1.50 / TP2 1:2.50. ESTIMATED CURRENT FEED SPREAD INCLUDED; FEES, SWAP AND SLIPPAGE EXCLUDED. REFRESH AND VERIFY BROKER LEVELS.</p>
-      </div>
       <p id="coverage" class="analysis-note muted">NO ANALYSIS YET.</p>
       <p id="updated" class="analysis-note muted">NOT UPDATED</p>
     </section>
+    <section class="panel news-panel" aria-labelledby="news-title"><div class="section-title"><h3 id="news-title">HIGH-IMPACT NEWS</h3></div><div class="news-row" aria-live="polite"><strong id="news-event">LOADING CALENDAR...</strong><span id="news-minutes" class="news-countdown">--</span></div></section>
     <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button">CLEAR</button></div><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
-    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V6 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. V6 STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
+    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V8 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED. ESTIMATED RATIOS INCLUDE THE CURRENT FEED SPREAD BUT EXCLUDE FEES, SWAP AND SLIPPAGE.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
   </main>
-  <script src="app.js?v=6"></script>
+  <dialog id="alerts-dialog" aria-labelledby="alerts-title"><form method="dialog" class="alerts-close"><button aria-label="Close notifications">&#10005;</button></form><h3 id="alerts-title">SMART ALERTS</h3><p class="muted">TEST NOTIFICATIONS ON THIS DEVICE. CLOUD ALERTS REQUIRE YOUR PRIVATE WORKER.</p><button id="alerts-local" class="refresh" type="button">TEST DEVICE NOTIFICATION</button><hr><label for="alerts-url">CLOUD WORKER URL</label><input id="alerts-url" type="url" placeholder="https://...workers.dev" autocomplete="off" spellcheck="false"><label for="alerts-key">PRIVATE PAIRING CODE</label><input id="alerts-key" type="password" autocomplete="off" spellcheck="false"><div class="alerts-actions"><button id="alerts-enable" class="refresh" type="button">ENABLE CLOUD ALERTS</button><button id="alerts-test" class="text-button" type="button">TEST CLOUD PUSH</button><button id="alerts-disable" class="text-button" type="button">DISABLE</button></div><p id="alerts-status" class="muted" role="status" aria-live="polite">NOTIFICATIONS ARE OFF UNTIL YOU OPT IN.</p><p class="muted">PILOT: NEW QUALIFIED BUY / SELL SIGNALS ONLY. NO ORDERS ARE PLACED.</p></dialog>
+  <script src="extras.js?v=8"></script><script src="app.js?v=8"></script>
 </body></html>
