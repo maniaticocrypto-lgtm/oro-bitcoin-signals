@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v14.0-onyx7';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=14.0-onyx7','./auto.js','./auto.js?v=14.0-onyx7','./app.js','./app.js?v=13.1','./extras.js','./extras.js?v=13.1','./intelligence.js','./intelligence.js?v=13.1','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v14.0-onyx8';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=14.0-onyx8','./auto.js','./auto.js?v=14.0-onyx8','./app.js','./app.js?v=13.1','./extras.js','./extras.js?v=13.1-onyx8','./intelligence.js','./intelligence.js?v=13.1','./manifest.webmanifest','./icon.svg','./onyx-icon-192.png','./onyx-icon-512.png','./onyx-icon-maskable-512.png','./onyx-touch-180.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -38,9 +38,9 @@ self.addEventListener('push',event=>event.waitUntil((async()=>{
   if(!m||typeof m!=='object') return;
   const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt,signalId:m.signalId,outcomeAlert:m.outcomeAlert===true};
   if(m.expiresAt && Date.now()>m.expiresAt) {
-    return self.registration.showNotification('ONYX AI TRADER',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg',data});
+    return self.registration.showNotification('ONYX AI TRADER',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./onyx-icon-192.png',data});
   }
-  await self.registration.showNotification(String(m.title||'ONYX AI TRADER').slice(0,120),{body:String(m.body||'OPEN THE APP').slice(0,800),tag:String(m.tag||'obs-alert').slice(0,150),icon:'./icon.svg',data});
+  await self.registration.showNotification(String(m.title||'ONYX AI TRADER').slice(0,120),{body:String(m.body||'OPEN THE APP').slice(0,800),tag:String(m.tag||'obs-alert').slice(0,150),icon:'./onyx-icon-192.png',data});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();

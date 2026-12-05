@@ -1,1 +1,30 @@
-{"name":"ONYX AI TRADER","short_name":"ONYX AI TRADER","start_url":"./","scope":"./","display":"standalone","background_color":"#080a0d","theme_color":"#080a0d","description":"ONYX AI TRADER - MARKET INTELLIGENCE AND AUTOMATED EXECUTION","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}
+{
+  "name": "ONYX AI TRADER",
+  "short_name": "ONYX AI",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#080a0d",
+  "theme_color": "#080a0d",
+  "description": "ONYX AI TRADER - MARKET INTELLIGENCE AND AUTOMATED EXECUTION",
+  "icons": [
+    {
+      "src": "onyx-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "onyx-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "onyx-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

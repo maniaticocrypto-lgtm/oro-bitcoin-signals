@@ -91,7 +91,7 @@ function setConnection(state) {
   let busy=false;
   function run(id,fn){el(id).addEventListener('click',async()=>{if(busy)return;busy=true;const buttons=['alerts-local','alerts-enable','alerts-test','alerts-disable'];buttons.forEach(x=>el(x).disabled=true);try{await fn();}catch(e){message(e?.message||'NOTIFICATION REQUEST FAILED.');}finally{busy=false;buttons.forEach(x=>el(x).disabled=false);updateBell();window.dispatchEvent(new Event('obs-cloud-settings'));}});}
   el('alerts-open').addEventListener('click',()=>{const c=saved();if(c)el('alerts-url').value=c.url;message(c?'CLOUD DEVICE REGISTERED. TEST CLOUD PUSH TO CONFIRM DELIVERY.':'NOTIFICATIONS ARE OFF UNTIL YOU OPT IN.');if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');});
-  run('alerts-local',async()=>{await permission();const r=await ready();await r.showNotification('ONYX AI TRADER',{body:'DEVICE NOTIFICATION TEST — NO TRADE SIGNAL.',icon:'./icon.svg',tag:'obs-local-test'});message('DEVICE TEST REQUESTED. THIS DOES NOT TEST BACKGROUND CLOUD DELIVERY.');});
+  run('alerts-local',async()=>{await permission();const r=await ready();await r.showNotification('ONYX AI TRADER',{body:'DEVICE NOTIFICATION TEST — NO TRADE SIGNAL.',icon:'./onyx-icon-192.png',tag:'obs-local-test'});message('DEVICE TEST REQUESTED. THIS DOES NOT TEST BACKGROUND CLOUD DELIVERY.');});
   run('alerts-enable',async()=>{
     if(!pushSupported())throw Error('WEB PUSH IS NOT SUPPORTED ON THIS DEVICE. TRY CHROME ON ANDROID OR THE INSTALLED HOME SCREEN APP ON IPHONE.');
     const base=workerUrl(el('alerts-url').value),key=el('alerts-key').value.trim(),existing=saved();
