@@ -10,3 +10,12 @@
 
 /* V9: asset-only controls; signal and explanation cards retain their original CSS. */
 .toolbar{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:center}.scan-status{min-width:0;text-align:right}.scan-status span{display:block;color:var(--muted);font-size:9px;font-weight:800;line-height:1.4}.scan-status strong{display:block;color:var(--gold);font-size:11px;line-height:1.4;margin-top:6px;overflow-wrap:anywhere}@media(max-width:370px){.scan-status strong{font-size:10px}.scan-status span{font-size:8px}}
+
+/* V11.3: three compact upcoming events inside the original news panel. */
+#news-status{margin:0;line-height:1.45}
+#news-list[hidden],#news-status[hidden],.news-row[hidden]{display:none}
+#news-list .news-row{padding:9px 0}
+#news-list .news-row:first-child{padding-top:0}
+#news-list .news-row:last-child{padding-bottom:0}
+#news-list .news-row+.news-row{border-top:1px solid var(--line)}
+#news-list .news-countdown{flex-shrink:0;font-variant-numeric:tabular-nums}

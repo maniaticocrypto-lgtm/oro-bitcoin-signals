@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080a0d"><meta name="description" content="GOLD AND BITCOIN TECHNICAL SIGNAL ASSISTANT">
-  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=11.2">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=11.3">
   <title>GOLD &amp; BTC SIGNALS</title>
 </head>
 <body>
@@ -31,10 +31,18 @@
       <p id="coverage" class="analysis-note muted">NO ANALYSIS YET.</p>
       <p id="updated" class="analysis-note muted">NOT UPDATED</p>
     </section>
-    <section class="panel news-panel" aria-labelledby="news-title"><div class="section-title"><h3 id="news-title">HIGH-IMPACT NEWS</h3></div><div class="news-row" aria-live="polite"><strong id="news-event">LOADING CALENDAR...</strong><span id="news-minutes" class="news-countdown">--</span></div></section>
+    <section class="panel news-panel" aria-labelledby="news-title">
+      <div class="section-title"><h3 id="news-title">HIGH-IMPACT NEWS</h3></div>
+      <p id="news-status" class="muted" role="status">LOADING CALENDAR...</p>
+      <div id="news-list" role="list" aria-label="Next high-impact events" hidden>
+        <div class="news-row" role="listitem" hidden><strong id="news-event-1"></strong><span id="news-minutes-1" class="news-countdown"></span></div>
+        <div class="news-row" role="listitem" hidden><strong id="news-event-2"></strong><span id="news-minutes-2" class="news-countdown"></span></div>
+        <div class="news-row" role="listitem" hidden><strong id="news-event-3"></strong><span id="news-minutes-3" class="news-countdown"></span></div>
+      </div>
+    </section>
     <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button">CLEAR</button></div><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
-    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V11.2 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED. ESTIMATED RATIOS INCLUDE THE FEED SPREAD. DEFAULT: NO EXTRA COMMISSION OR SWAP ASSUMED. VERIFY ACTUAL BROKER PRICES, COSTS AND SLIPPAGE.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
+    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V11.3 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED. ESTIMATED RATIOS INCLUDE THE FEED SPREAD. DEFAULT: NO EXTRA COMMISSION OR SWAP ASSUMED. VERIFY ACTUAL BROKER PRICES, COSTS AND SLIPPAGE.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
   </main>
   <dialog id="alerts-dialog" aria-labelledby="alerts-title"><form method="dialog" class="alerts-close"><button aria-label="Close notifications">&#10005;</button></form><h3 id="alerts-title">SMART ALERTS</h3><p class="muted">TEST NOTIFICATIONS ON THIS DEVICE. CLOUD ALERTS REQUIRE YOUR PRIVATE WORKER.</p><button id="alerts-local" class="refresh" type="button">TEST DEVICE NOTIFICATION</button><hr><label for="alerts-url">CLOUD WORKER URL</label><input id="alerts-url" type="url" placeholder="https://...workers.dev" autocomplete="off" spellcheck="false"><label for="alerts-key">PRIVATE PAIRING CODE</label><input id="alerts-key" type="password" autocomplete="off" spellcheck="false"><div class="alerts-actions"><button id="alerts-enable" class="refresh" type="button">ENABLE CLOUD ALERTS</button><button id="alerts-test" class="text-button" type="button">TEST CLOUD PUSH</button><button id="alerts-disable" class="text-button" type="button">DISABLE</button></div><p id="alerts-status" class="muted" role="status" aria-live="polite">NOTIFICATIONS ARE OFF UNTIL YOU OPT IN.</p><p class="muted">PILOT: NEW QUALIFIED BUY / SELL SIGNALS ONLY. NO ORDERS ARE PLACED.</p></dialog>
-  <script src="extras.js?v=11.2"></script><script src="app.js?v=11.2"></script>
+  <script src="extras.js?v=11.3"></script><script src="app.js?v=11.3"></script>
 </body></html>

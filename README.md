@@ -1,3 +1,19 @@
+# GOLD & BTC SIGNALS - V11.3 FULL WEBSITE
+
+This full website bundle is based on V11.2 and includes all eight website files for the existing GitHub Pages repository.
+
+- The existing HIGH-IMPACT NEWS panel displays up to three distinct, upcoming US high-impact calendar events, sorted by scheduled release time (alphabetical if tied). Each row displays only the event name and minutes until release. At its scheduled release time, an event is removed, the next events move up, and the next available event fills the list. Scheduled release is used as the cutoff, not confirmed publication or the end of a news conference.
+- The existing public Biquote calendar is refreshed every 60 seconds while the app is open and on event expiry or return to the app. Countdown checks run every second and display whole minutes rounded up. Fewer than three events are shown if fewer qualify; no fictional events are added. Failed refreshes may retain valid upcoming cached events for up to three minutes; afterward the panel reports CALENDAR UNAVAILABLE. Calendar data does not affect the trading engine.
+- V11.2 asset memory and notification tap routing, trading engine, history and cloud registration are unchanged. Only news presentation/logic and website cache version changed.
+- Upload all eight extracted files to the existing repository root. Do not upload the ZIP itself or a containing folder. Keep the existing GitHub Pages URL and Cloudflare Worker. No backend redeployment, database changes, key regeneration or device re-pairing is necessary. Do not clear browser/app storage or uninstall the PWA.
+- After publication reopen the app and verify V11.3 in the footer. The calendar depends on Biquote availability. Check the displayed events and cloud test notification if desired.
+
+Validation: JavaScript syntax checks and simulated Chromium calendar tests passed chronological ordering, high-impact filtering, duplicates, simultaneous releases, countdown rollover, fewer/zero events, failure/recovery and 320px layout. Tests used injected mock calendar data; live Biquote connectivity and actual installed PWA update remain unverified.
+
+The following original V11 documentation is retained for unchanged strategy and deployment context; use V11.3 for this website. The historical one-event news description below has been updated to reflect the new panel.
+
+---
+
 # GOLD & BTC SIGNALS - V11
 
 ## What's new in V11
@@ -11,7 +27,7 @@
 
 ## Features retained from V8
 - Keep CURRENT SIGNAL, SIGNAL EXPLANATION and RECENT SIGNAL HISTORY. Support/resistance stays internal; no extra risk or support/resistance dashboard.
-- HIGH-IMPACT NEWS: one event name and a countdown in whole minutes. Uses the documented public Biquote economic calendar endpoint with US/high filters and client-side checks. Scheduled US releases are the pilot's relevance filter for both assets. The earliest upcoming high-impact indicator/event is shown, never low/medium events or holidays. Simultaneous events are resolved alphabetically; no second row. At the scheduled release time (not a confirmed publication), clear it and select the next event. Poll calendar every 60 seconds while open; countdown updates locally. No forecasts, actuals, extra details, or invented data. Calendar failures are independent of price analysis. Cached calendar may be used for up to 3 minutes, then shows CALENDAR UNAVAILABLE.
+- HIGH-IMPACT NEWS: up to three upcoming event names and countdowns in whole minutes. Uses the existing public Biquote economic calendar endpoint with US/high filters and client-side checks. Scheduled US releases are the pilot's relevance filter for both assets. The next three distinct upcoming high-impact indicators/events are shown, never low/medium events or holidays. Simultaneous events are ordered alphabetically. At the scheduled release time (not confirmed publication), remove the expired event and fill the next available slot. Poll calendar every 60 seconds while open and on expiry or return to the app; countdown updates locally. No forecasts, actuals, extra details, or invented data. Calendar failures are independent of price analysis. Cached calendar may be used for up to 3 minutes, then shows CALENDAR UNAVAILABLE.
 - Compact header: market session name only, beside the quote-status dot; no SESSION suffix. Local-market timezone/DST rules, indicative weekday windows (Sydney 08:00-17:00, Tokyo 09:00-18:00, London and New York 08:00-17:00). London/New York overlap has priority. Where Asian/Sydney overlap, show ASIAN. OFF HOURS or CRYPTO 24/7 when none apply. Session labels are not exact broker trading hours or holiday schedules.
 - Dot is now functional: green fresh quote, yellow connecting/stale/unverified, red missing quote, gray provider market closed. Green refers to quote freshness, not a qualified signal.
 - Bell opens a small opt-in notification settings dialog. TEST DEVICE NOTIFICATION asks for permission and requests a local OS notification using the service worker. TEST CLOUD PUSH requires the separate private Worker deployed and paired. No background scanning or trade alerts until the backend is deployed. The notification pilot covers new qualified BUY/SELL only, not TP/SL tracking, news alerts or manual positions. No automated trading.

@@ -21,23 +21,38 @@ function setConnection(state) {
   function refreshSession(){el('session-name').textContent=sessionName(new Date(),el('asset').value);}
   refreshSession();el('asset').addEventListener('change',refreshSession);setInterval(refreshSession,30000);
 
-  // Public Biquote calendar: only upcoming, high-impact US releases, one at a time.
+  // Public Biquote calendar: next three distinct upcoming high-impact US releases.
   const url='https://biquote.io/api/calendar/upcoming?countries=US&importance=high&limit=100';
-  let events=[],lastSuccess=0,calendarLoading=false,calendarError=false,shown='';
+  const newsRows=Array.from({length:3},(_,i)=>({name:el(`news-event-${i+1}`),count:el(`news-minutes-${i+1}`)}));
+  const newsList=el('news-list'),newsStatus=el('news-status');
+  let events=[],lastSuccess=0,calendarLoading=false,calendarError=false;
   function parseEvents(raw,now){
     if(!Array.isArray(raw))throw Error('INVALID CALENDAR');
-    return raw.filter(x=>x&&String(x.countryCode).toUpperCase()==='US'&&String(x.importance).toLowerCase()==='high'&&['indicator','event'].includes(x.type)&&x.actual==null&&typeof x.name==='string'&&x.name.trim()&&typeof x.time==='string'&&/(Z|[+-]\d\d:\d\d)$/i.test(x.time))
+    const valid=raw.filter(x=>x&&String(x.countryCode).toUpperCase()==='US'&&String(x.importance).toLowerCase()==='high'&&['indicator','event'].includes(x.type)&&x.actual==null&&typeof x.name==='string'&&x.name.trim()&&typeof x.time==='string'&&/(Z|[+-]\d\d:\d\d)$/i.test(x.time))
       .map(x=>({name:x.name.trim().slice(0,180),time:Date.parse(x.time)})).filter(x=>Number.isFinite(x.time)&&x.time>now).sort((a,b)=>a.time-b.time||a.name.localeCompare(b.name));
+    const seen=new Set();
+    return valid.filter(x=>{const key=JSON.stringify([x.time,x.name.toLowerCase()]);if(seen.has(key))return false;seen.add(key);return true;});
   }
+  function setText(node,value){if(node.textContent!==value)node.textContent=value;}
   function paintNews(){
     const now=Date.now();
-    let name,count='';
-    if(!lastSuccess)name=calendarError?'CALENDAR UNAVAILABLE':'LOADING CALENDAR...';
-    else if(now-lastSuccess>180000)name='CALENDAR UNAVAILABLE';
-    else {const next=events.find(x=>x.time>now);if(next){name=next.name;count=`${Math.ceil((next.time-now)/60000).toLocaleString('en-US')} MIN`;}else name='NO UPCOMING HIGH-IMPACT NEWS';}
-    if(el('news-event').textContent!==name)el('news-event').textContent=name;if(el('news-minutes').textContent!==count)el('news-minutes').textContent=count;
-    if(shown&&shown!==name&&name!=='CALENDAR UNAVAILABLE'&&name!=='LOADING CALENDAR...')loadNews();
-    shown=name;
+    const previousLength=events.length;
+    events=events.filter(x=>x.time>now);
+    const expired=events.length<previousLength;
+    let message='',next=[];
+    if(!lastSuccess)message=calendarError?'CALENDAR UNAVAILABLE':'LOADING CALENDAR...';
+    else if(now-lastSuccess>180000)message='CALENDAR UNAVAILABLE';
+    else {next=events.slice(0,3);if(!next.length)message='NO UPCOMING HIGH-IMPACT NEWS';}
+    setText(newsStatus,message);newsStatus.hidden=!message;
+    newsList.hidden=!next.length;
+    newsRows.forEach((row,i)=>{
+      const event=next[i];
+      setText(row.name,event?event.name:'');
+      setText(row.count,event?`${Math.ceil((event.time-now)/60000).toLocaleString('en-US')} MIN`:'');
+      row.name.parentElement.hidden=!event;
+    });
+    // Rotate immediately from cached upcoming events and refresh once on expiry.
+    if(expired&&!calendarLoading)loadNews();
   }
   async function loadNews(){
     if(calendarLoading)return;calendarLoading=true;
@@ -47,7 +62,7 @@ function setConnection(state) {
     finally{clearTimeout(timer);paintNews();calendarLoading=false;}
   }
   loadNews();setInterval(loadNews,60000);setInterval(paintNews,1000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshSession();loadNews();}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshSession();paintNews();loadNews();}});
 
   const STORAGE='obs-cloud-alerts-v1';
   const dialog=el('alerts-dialog'),status=el('alerts-status');
