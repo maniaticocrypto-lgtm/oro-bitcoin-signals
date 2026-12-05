@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v13';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=13','./app.js','./app.js?v=13','./extras.js','./extras.js?v=13','./intelligence.js','./intelligence.js?v=13','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v13.1';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=13.1','./app.js','./app.js?v=13.1','./extras.js','./extras.js?v=13.1','./intelligence.js','./intelligence.js?v=13.1','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -36,7 +36,7 @@ self.addEventListener('fetch',event=>{
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   let m; try {m=event.data.json();} catch {m={title:'GOLD & BTC SIGNALS',body:'OPEN THE APP TO CHECK ALERTS.'};}
   if(!m||typeof m!=='object') return;
-  const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt,signalId:m.signalId};
+  const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt,signalId:m.signalId,outcomeAlert:m.outcomeAlert===true};
   if(m.expiresAt && Date.now()>m.expiresAt) {
     return self.registration.showNotification('GOLD & BTC SIGNALS',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg',data});
   }
@@ -47,7 +47,7 @@ self.addEventListener('notificationclick',event=>{
   const url=new URL('./',self.registration.scope), d=event.notification.data||{};
   if(['XAUUSD','BTCUSD'].includes(d.asset)){
     url.searchParams.set('asset',d.asset);
-    if(['5m','15m','30m','1h'].includes(d.tf)){
+    if(!d.outcomeAlert&&['5m','15m','30m','1h'].includes(d.tf)){
       url.searchParams.set('tf',d.tf);
       // V11 already includes the asset, timeframe, direction and candle in its alert tag.
       const match=/^obs-(XAUUSD|BTCUSD)-(5m|15m|30m|1h)-(BUY|SELL)-(\d{1,16})$/.exec(event.notification.tag||'');

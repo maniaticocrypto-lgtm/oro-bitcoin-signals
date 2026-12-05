@@ -108,5 +108,10 @@ function setConnection(state) {
   });
   run('alerts-test',async()=>{const c=saved();if(!c)throw Error('ENABLE CLOUD ALERTS FIRST.');await rpc(c.url,'/test',{},c.token);message('TEST ACCEPTED BY PUSH SERVICE. CHECK THE NOTIFICATION SHADE.');});
   run('alerts-disable',async()=>{const c=saved();let remoteOk=true;if(c){try{await rpc(c.url,'/unsubscribe',{},c.token);}catch{remoteOk=false;}}if(pushSupported()){const r=await ready();const sub=await r.pushManager.getSubscription();if(sub)await sub.unsubscribe();}if(remoteOk){localStorage.removeItem(STORAGE);message('CLOUD ALERTS DISABLED.');}else{message('DEVICE UNSUBSCRIBED. WORKER UNREACHABLE. TAP DISABLE AGAIN WHEN ONLINE TO REMOVE THE SERVER RECORD.');}el('alerts-key').value='';});
+  const prefs=el('alert-preferences'),prefInputs=[...prefs.querySelectorAll('[data-pref]')],prefStatus=el('prefs-status');let prefGeneration=0;
+  async function loadPrefs(){const c=saved(),id=++prefGeneration;prefs.disabled=true;prefStatus.textContent=c?'LOADING PREFERENCES...':'PAIR CLOUD ALERTS FIRST.';if(!c)return;try{const r=await rpc(c.url,'/preferences',{},c.token);if(id!==prefGeneration)return;for(const i of prefInputs)i.checked=!!r.preferences[i.dataset.pref];prefs.disabled=false;prefStatus.textContent='CHANGES APPLY AFTER SAVING.';}catch(e){if(id===prefGeneration)prefStatus.textContent='PREFERENCES UNAVAILABLE: '+e.message;}}
+  el('alerts-open').addEventListener('click',loadPrefs);
+  window.addEventListener('obs-cloud-settings',()=>{if(dialog.open)loadPrefs();});
+  el('alerts-save-prefs').addEventListener('click',async()=>{const c=saved();if(!c||prefs.disabled)return;const id=++prefGeneration;prefs.disabled=true;prefStatus.textContent='SAVING...';try{const r=await rpc(c.url,'/preferences',{preferences:Object.fromEntries(prefInputs.map(i=>[i.dataset.pref,i.checked]))},c.token);if(id!==prefGeneration)return;for(const i of prefInputs)i.checked=!!r.preferences[i.dataset.pref];prefStatus.textContent='PREFERENCES SAVED.';}catch(e){if(id===prefGeneration)prefStatus.textContent='NOT SAVED: '+e.message;}finally{if(id===prefGeneration)prefs.disabled=false;}});
   updateBell();
 })();

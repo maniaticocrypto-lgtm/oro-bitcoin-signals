@@ -482,7 +482,7 @@ function paintScan(asset,q,frames,preferred,context){
     text('status','CONFLUENCE, STRUCTURE AND SPREAD FILTERS PASSED. ORIGINAL LEVELS LOCKED. VERIFY YOUR BROKER PRICE.');
     text('explanation',`${action}: ${action==='BUY'?a.bull:a.bear} OF ${a.total} FACTORS AGREE. ${setup.reason} ${TF_LABELS[tf]} STRUCTURE. ENTRY USES THE FEED ${action==='BUY'?'ASK':'BID'}; FEED SPREAD ${fmt(setup.spread)}. ESTIMATED RISK-TO-REWARD (${setup.extraCost>0?'CONFIGURED EXTRA COST INCLUDED':'FEED SPREAD INCLUDED'}): TP1 1:${setup.ratios[0].toFixed(2)} / TP2 1:${setup.ratios[1].toFixed(2)}. ${r.liveRatios?`LIVE ENTRY RR: 1:${r.liveRatios[0].toFixed(2)} / 1:${r.liveRatios[1].toFixed(2)}.`:''}`);
     const key=tf+'|'+action;
-    if(lastDisplayed.get(asset)!==key){saveHistory(asset,tf,action,a.score,r.original?.entry??q.price,c.at(-1).time);lastDisplayed.set(asset,key);}
+    if(lastDisplayed.get(asset)!==key){saveHistory(asset,tf,action,a.score,r.original?.entry??q.price,c.at(-1).time,r.original);lastDisplayed.set(asset,key);}
   }
   if(!alertUnavailable&&action!=='WAIT'&&!block&&r.original)text('explanation',$('explanation').textContent+(r.original.source==='CLOUD'?' CLOUD TRACKED SETUP.':' LOCAL SCAN; NOT A CONFIRMED CLOUD TRACKING RECORD.'));
   const warnings=advisoryWarnings(r,frames,context);if(warnings)text('explanation',$('explanation').textContent+warnings);
@@ -526,33 +526,59 @@ async function scanSelected(reset=false){
 function readHistory() {
   try { const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]'); return Array.isArray(h)?h:[]; } catch {return [];}
 }
-function saveHistory(asset,tf,action,score,price,candle) {
+const HISTORY_VIEW_KEY='obs-history-view-v131';
+const historyOpenStates=new Set(['IN_PROGRESS','TP1_HIT','IN_PROGRESS_GAP','TP1_HIT_GAP']);
+function loadHistoryView(){try{const x=JSON.parse(localStorage.getItem(HISTORY_VIEW_KEY)||'{}');return {cutoff:Number.isFinite(x.cutoff)?x.cutoff:0,localCutoff:Number.isFinite(x.localCutoff)?x.localCutoff:0,hidden:Array.isArray(x.hidden)?x.hidden.filter(intel.validId):[],open:x.open!==false};}catch{return {cutoff:0,localCutoff:0,hidden:[],open:true};}}
+let historyView=loadHistoryView();const expandedHistory=new Set();
+function writeHistoryView(){try{localStorage.setItem(HISTORY_VIEW_KEY,JSON.stringify(historyView));return true;}catch{return false;}}
+const historyId=x=>x.id||intel.recordId(x.asset,x.tf,x.candle,x.action);
+const isTracking=x=>x.cloud&&historyOpenStates.has(x.outcome);
+function saveHistory(asset,tf,action,score,price,candle,original) {
+  const id=intel.recordId(asset,tf,candle,action);if(candle<=historyView.localCutoff||historyView.hidden.includes(id))return;
   const h=readHistory();if(h.some(x=>x.asset===asset&&x.tf===tf&&x.action===action&&x.candle===candle))return;
-  h.unshift({asset,tf,action,score,price,candle,version:13,time:new Date().toLocaleString()});
+  h.unshift({asset,tf,action,score,price,candle,version:13.1,created:Date.now(),time:new Date().toLocaleString(),...(original?{entry:original.entry,sl:original.sl,tp1:original.tp1,tp2:original.tp2,rr1:original.rr1,rr2:original.rr2}:{})});
   try {localStorage.setItem(HISTORY_KEY,JSON.stringify(h.slice(0,30)));}catch {/* Storage may be disabled. */}
   renderHistory();
 }
+function duration(x){const end=x.finished||(isTracking(x)?Date.now():null);if(!Number.isFinite(x.created)||!Number.isFinite(end)||end<x.created)return '—';const m=Math.floor((end-x.created)/60000);return m>=1440?`${Math.floor(m/1440)}D ${Math.floor(m%1440/60)}H ${m%60} MIN`:m>=60?`${Math.floor(m/60)}H ${m%60} MIN`:`${m} MIN`;}
 function renderHistory() {
-  const local=readHistory().filter(x=>x&&isAsset(x.asset)&&Object.hasOwn(INTERVALS,x.tf)&&['BUY','SELL','WAIT'].includes(x.action)&&Number.isFinite(x.score)&&positive(x.price));
-  const cloud=window.obsDashboard.fresh()?window.obsDashboard.history():[];
+  const local=readHistory().filter(x=>x&&isAsset(x.asset)&&ENTRY_TFS.includes(x.tf)&&['BUY','SELL'].includes(x.action)&&Number.isFinite(x.score)&&positive(x.price));
+  const fresh=window.obsDashboard.fresh(),cloud=fresh?window.obsDashboard.history():[];
   const root=$('history');root.replaceChildren();
-  $('history-source').hidden=window.obsDashboard.fresh();text('history-source',window.obsDashboard.fresh()?'':'CLOUD HISTORY UNAVAILABLE.');
-  const known=new Set(cloud.map(x=>x.id));
-  const rows=[...cloud.map(x=>({...x,cloud:true,price:x.entry,time:stamp(x.created)})),...local.filter(x=>!known.has(intel.recordId(x.asset,x.tf,x.candle,x.action)))].slice(0,12);
+  $('history-source').hidden=fresh;text('history-source',fresh?'':'CLOUD HISTORY UNAVAILABLE.');
+  $('clear-history').disabled=window.obsCloud.configured()&&!fresh;
+  const known=new Set(cloud.map(x=>x.id)),hidden=new Set(historyView.hidden);
+  const all=[...cloud.map(x=>({...x,cloud:true,price:x.entry,time:stamp(x.created)})),...local.filter(x=>!known.has(historyId(x)))];
+  const visible=all.filter(x=>isTracking(x)||(!hidden.has(historyId(x))&&(x.cloud?(x.finished||x.created)>historyView.cutoff:x.candle>historyView.localCutoff)));
+  const active=visible.filter(isTracking).sort((a,b)=>b.created-a.created);
+  const recent=visible.filter(x=>!isTracking(x)).sort((a,b)=>(b.finished||b.created||b.candle)-(a.finished||a.created||a.candle)).slice(0,10);
+  const rows=[...active,...recent];
   if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='NO SAVED SIGNALS YET.';root.append(p);return;}
   const labels={IN_PROGRESS:'IN PROGRESS',TP1_HIT:'TP1 HIT · TRACKING',TP2_HIT:'TP2 HIT',SL_HIT:'SL HIT',TP1_THEN_SL:'TP1 THEN SL',IN_PROGRESS_GAP:'TRACKING · DATA GAP',TP1_HIT_GAP:'TP1 OBSERVED · DATA GAP',TP1_ONLY:'UNVERIFIED',EXPIRED:'UNVERIFIED',UNVERIFIED:'UNVERIFIED'};
   for(const x of rows){
-    const div=document.createElement('div');div.className='history-item';
-    const left=document.createElement('span'),right=document.createElement('span'),small=document.createElement('small'),strong=document.createElement('strong'),outcome=document.createElement('small');
+    const id=historyId(x),div=document.createElement('details');div.className='history-item';div.open=expandedHistory.has(id);
+    div.addEventListener('toggle',()=>{if(!div.isConnected)return;if(div.open)expandedHistory.add(id);else expandedHistory.delete(id);});
+    const summary=document.createElement('summary'),left=document.createElement('span'),right=document.createElement('span'),small=document.createElement('small'),strong=document.createElement('strong'),outcome=document.createElement('small');
     left.append(`${x.asset} / ${TF_LABELS[x.tf]||x.tf.toUpperCase()}`,document.createElement('br'));small.textContent=String(x.time??'');left.append(small);
     strong.className=x.action.toLowerCase();strong.textContent=`${x.action} ${x.score}%`;
-    const overdue=x.cloud&&['IN_PROGRESS','TP1_HIT','IN_PROGRESS_GAP','TP1_HIT_GAP'].includes(x.outcome)&&Date.now()-x.last_quote>intel.TRACK_RULES.maxGap;
+    const overdue=isTracking(x)&&Date.now()-x.last_quote>intel.TRACK_RULES.maxGap;
     const state=x.cloud?x.outcome:'LOCAL';outcome.className='history-outcome';outcome.dataset.state=state;outcome.textContent=x.cloud?(overdue&&['IN_PROGRESS','TP1_HIT'].includes(state)?'TRACKING · SAMPLES OVERDUE':labels[state]||'UNVERIFIED'):'NOT TRACKED';if(x.cloud)outcome.title=x.reason||'';
-    right.append(strong,document.createElement('br'),fmt(x.price),outcome);div.append(left,right);root.append(div);
+    right.append(strong,document.createElement('br'),fmt(x.price),outcome);summary.append(left,right);div.append(summary);
+    const grid=document.createElement('dl');grid.className='history-detail-grid';
+    for(const [label,value] of [['ENTRY',x.entry??x.price],['STOP LOSS',x.sl],['TAKE PROFIT 1',x.tp1],['TAKE PROFIT 2',x.tp2],['TP1 R:R',positive(x.rr1)?'1:'+x.rr1.toFixed(2):'—'],['TP2 R:R',positive(x.rr2)?'1:'+x.rr2.toFixed(2):'—'],['SIGNAL DURATION',duration(x)],['OUTCOME',outcome.textContent]]){const cell=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=typeof value==='number'&&positive(value)?fmt(value):typeof value==='string'?value:'—';cell.append(dt,dd);grid.append(cell);}
+    div.append(grid);
+    if(!isTracking(x)){const hide=document.createElement('button');hide.type='button';hide.className='text-button history-hide';hide.textContent='HIDE SIGNAL';hide.addEventListener('click',()=>{if(!intel.validId(id))return;historyView.hidden=[...new Set([...historyView.hidden,id])];expandedHistory.delete(id);writeHistoryView();renderHistory();});div.append(hide);}
+    root.append(div);
   }
 }
 window.addEventListener('obs-dashboard',renderHistory);
-$('clear-history').addEventListener('click',()=>{try{localStorage.removeItem(HISTORY_KEY);}catch{} renderHistory();});
+$('history-panel').open=historyView.open;
+$('history-panel').addEventListener('toggle',()=>{historyView.open=$('history-panel').open;writeHistoryView();});
+$('clear-history').addEventListener('click',()=>{
+  const fresh=window.obsDashboard.fresh();if(window.obsCloud.configured()&&!fresh)return;
+  if(fresh)historyView.cutoff=Math.max(historyView.cutoff,window.obsDashboard.serverTime());
+  historyView.localCutoff=Date.now();expandedHistory.clear();writeHistoryView();renderHistory();
+});
 // Explicit notification navigation takes priority over the last manually selected asset.
 const launchUrl=new URL(location.href),launchParams=launchUrl.searchParams;
 const launchAsset=launchParams.get('asset'),launchTf=launchParams.get('tf');
