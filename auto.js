@@ -1,13 +1,40 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id),base='https://gold-btc-signals-alerts.goldbtc-intelligence-4827.workers.dev';
- // Session scope only: a reload keeps access; a new browser session may require the key.
- // This is a bearer credential. Never persist in localStorage, caches, URLs or logs.
+ // Owner access is optional, persistent on this browser profile when explicitly requested.
+ // Encrypt at rest with a non-extractable Web Crypto key in IndexedDB. This is NOT
+ // isolation from malicious same-origin JavaScript or an unlocked/compromised device.
+ // Do not put the bearer secret into localStorage, URLs, service-worker caches or logs.
  const SESSION_KEY='onyx.auto.owner.session.v1',validKey=k=>/^[a-f0-9]{64}$/.test(k||'');
  function forgetSession(){try{sessionStorage.removeItem(SESSION_KEY);}catch{}}
  function restoreSession(){try{const k=sessionStorage.getItem(SESSION_KEY);if(validKey(k))return k;forgetSession();}catch{}return '';}
  function saveSession(k){try{sessionStorage.setItem(SESSION_KEY,k);return sessionStorage.getItem(SESSION_KEY)===k;}catch{return false;}}
- // Only the non-sensitive selected tab persists between visits. Owner key remains session-only.
+ const DEVICE_DB='onyx.private-control.v1',DEVICE_STORE='access',DEVICE_ID='owner',aad=new TextEncoder().encode('onyx-owner-v1');
+ function openDevice(){return new Promise((resolve,reject)=>{
+  const r=indexedDB.open(DEVICE_DB,1);let done=false;
+  const timer=setTimeout(()=>{done=true;reject(Error('DEVICE STORAGE UNAVAILABLE'));},4000);
+  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(DEVICE_STORE))r.result.createObjectStore(DEVICE_STORE);};
+  r.onsuccess=()=>{clearTimeout(timer);if(done){r.result.close();return;}done=true;resolve(r.result);};
+  r.onerror=r.onblocked=()=>{clearTimeout(timer);if(!done){done=true;reject(Error('DEVICE STORAGE UNAVAILABLE'));}};
+ });}
+ async function deviceOp(mode,operation){const db=await openDevice();try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(DEVICE_STORE,mode),req=operation(tx.objectStore(DEVICE_STORE));
+  tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(Error('DEVICE STORAGE FAILED'));
+ });}finally{db.close();}}
+ async function eraseDevice(){try{await deviceOp('readwrite',store=>store.delete(DEVICE_ID));return true;}catch{return false;}}
+ async function restoreDevice(){const r=await deviceOp('readonly',store=>store.get(DEVICE_ID));if(!r)return '';try{
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:r.iv,additionalData:aad},r.key,r.cipher);
+  const k=new TextDecoder().decode(plain);if(!validKey(k))throw Error('INVALID SAVED KEY');return k;
+ }catch{if(!await eraseDevice())throw Error('SAVED ACCESS COULD NOT BE CLEARED');return '';}}
+ async function saveDevice(k,e){try{
+  const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,new TextEncoder().encode(k));
+  if(e!==epoch||owner!==k)return false;
+  await deviceOp('readwrite',store=>store.put({key,iv,cipher},DEVICE_ID));
+  if(e!==epoch||owner!==k){await eraseDevice();return false;}
+  return true;
+ }catch{return false;}}
+ // Only the non-sensitive selected tab is stored in localStorage.
  const VIEW_KEY='onyx.navigation.view.v1',views=new Set(['signals','positions','auto','history','settings']);
  function rememberView(name){try{localStorage.setItem(VIEW_KEY,name);}catch{try{sessionStorage.setItem(VIEW_KEY,name);}catch{}}}
  function initialView(){
@@ -19,9 +46,13 @@
   let saved;try{saved=localStorage.getItem(VIEW_KEY);}catch{try{saved=sessionStorage.getItem(VIEW_KEY);}catch{}}
   return views.has(saved)?saved:'signals';
  }
- let owner=restoreSession(),state=null,view='signals',busy=false,epoch=0,lastSeen=0,pending=null;
- function unlockMessage(){return saveSession(owner)?'PRIVATE CONTROL UNLOCKED FOR THIS APP SESSION. REFRESH RETAINS ACCESS. LOCK TO CLEAR.':'PRIVATE CONTROL UNLOCKED. SESSION STORAGE UNAVAILABLE; REFRESH MAY REQUIRE THE KEY.';}
- function rejectOwner(){forgetSession();owner='';state=null;lastSeen=0;epoch++;write('auto-auth-status','OWNER KEY REJECTED. UNLOCK AGAIN IN SETTINGS.');}
+ let owner='',state=null,view='signals',busy=false,authBusy=true,remembered=false,saveFailed=false,epoch=0,lastSeen=0,pending=null,restoring=true,statusPending=false,resumePending=false;
+ function unlockMessage(){if(remembered)return 'DEVICE REMEMBERED · PRIVATE CONTROL RESTORES WHEN YOU REOPEN ONYX. LOCK TO FORGET.';const saved=saveSession(owner);return (saveFailed?'DEVICE STORAGE UNAVAILABLE. ':'')+(saved?'PRIVATE CONTROL UNLOCKED FOR THIS SESSION ONLY.':'PRIVATE CONTROL UNLOCKED. REFRESH MAY REQUIRE THE KEY.');}
+ function clearAuth(){epoch++;forgetSession();owner='';remembered=false;saveFailed=false;state=null;lastSeen=0;pending=null;resumePending=false;if($('auto-confirm-dialog').open)$('auto-confirm-dialog').close();$('auto-key').value='';}
+ async function rejectOwner(){clearAuth();const cleared=await eraseDevice();write('auto-auth-status',cleared?'OWNER KEY REJECTED. SAVED ACCESS REMOVED. UNLOCK AGAIN IN SETTINGS.':'OWNER KEY REJECTED. COULD NOT CLEAR DEVICE STORAGE; CHECK BROWSER SITE DATA.');}
+ // No secrets are sent between tabs. Locking also clears currently open copies of ONYX.
+ let authChannel;try{authChannel=new BroadcastChannel('onyx-private-control-v1');authChannel.onmessage=e=>{if(e.data==='lock'){clearAuth();write('auto-auth-status','LOCKED FROM ANOTHER ONYX WINDOW. AUTO MODE MAY STILL BE RUNNING.');paint();}};}catch{}
+ function broadcastLock(){try{authChannel?.postMessage('lock');}catch{}}
  const write=(id,value)=>$(id).textContent=String(value), money=(v,c)=>Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+c:'--';
  function color(id,v){$(id).classList.toggle('buy',v>0);$(id).classList.toggle('sell',v<0);}
  function select(name,startup=false){if(!views.has(name))return;view=name;rememberView(name);document.querySelectorAll('.v14-view').forEach(e=>e.hidden=e.id!=='view-'+name);document.querySelectorAll('.v14-nav button').forEach(e=>e.setAttribute('aria-pressed',String(e.dataset.view===name)));if(!startup){window.scrollTo(0,0);if(name!=='signals'&&owner)refresh();}}
@@ -30,17 +61,56 @@
  const create=(tag,t,cls)=>{const e=document.createElement(tag);e.textContent=t;if(cls)e.className=cls;return e;};
  function positionRows(s){const box=$('auto-positions');box.replaceChildren();if(!s){box.append(create('p','NO FRESH BROKER SNAPSHOT.','muted'));return;}if(!s.positions.length){box.append(create('p','NO OPEN BOT POSITIONS.','muted'));return;}for(const p of s.positions){const row=create('div','','auto-row');row.append(create('strong',`${p.symbol} ${p.side}`),create('span',money(p.profit,s.currency),p.profit<0?'tag sell':'tag buy'));const dl=create('dl','');for(const [k,v] of [['TICKET',p.ticket],['LOTS',p.volume],['ENTRY',p.entry],['STOP LOSS',p.sl],['TAKE PROFIT',p.tp],['PROTECTION',p.sl>0&&p.tp>0?'SL + TP REPORTED':'CHECK MT5']]){const d=create('div','');d.append(create('dt',k),create('dd',v));dl.append(d);}row.append(dl);box.append(row);}}
  function historyRows(){const box=$('auto-history');box.replaceChildren();if(!state?.claims?.length){box.append(create('p',owner?'NO EXECUTION ATTEMPTS.':'UNLOCK AUTO TRADER IN SETTINGS.','muted'));return;}for(const r of state.claims){const row=create('div','','auto-row');row.append(create('strong',r.asset+' '+r.action),create('span',r.status,'tag'),create('p',new Date(r.claimed).toLocaleString()),create('p',r.detail||'DISPATCH CLAIMED. NOT CONFIRMED AS A FILL.'),create('p',r.signal_id));box.append(row);}}
- function paint(){const fresh=!!state&&Date.now()-lastSeen<45000,connected=fresh&&state.connected,s=connected?state.snapshot:null,enabled=!!state?.enabled,active=!!(fresh&&state.active),power=$('auto-power');power.dataset.state=!owner?'locked':!fresh?'unknown':active?'active':enabled?'standby':'off';write('auto-power-label',!owner?'LOCKED':!fresh?'UNKNOWN':active?'ACTIVE':enabled?'STANDBY':'OFF');write('auto-badge',!owner?'LOCKED':!fresh?'CLOUD UNKNOWN':connected?(s.brokerConnected?s.mode+' CONNECTED':'BROKER OFFLINE'):'MT5 OFFLINE');write('auto-ready',active?'SYSTEM READY':!owner?'UNLOCK PRIVATE CONTROL':!fresh?'CLOUD STATUS UNAVAILABLE':!connected?'BROKER LINK OFFLINE':s?.reason||'SIGNALS ONLY');$('auto-ready').dataset.active=String(active);write('auto-message',!owner?'SIGNALS ALWAYS ON · AUTO STATUS LOCKED':!fresh?'AUTO STATUS UNCONFIRMED · CHECK MT5':enabled?'AUTO REQUESTED · SIGNALS ALWAYS ON':'SIGNALS ONLY · NO NEW AUTOMATIC ENTRIES');$('auto-cloud-check').classList.toggle('ok',fresh);$('auto-ea-check').classList.toggle('ok',!!connected);$('auto-risk-check').classList.toggle('ok',!!s?.ready);write('auto-server',s?.server||'--');write('auto-account',s?.account||'--');write('auto-broker',s?.broker||'--');write('auto-mode',s?.mode||'--');write('auto-settings-mode',s?.mode||'--');for(const k of ['balance','equity','today','floating']){write('auto-'+k,s?money(s[k],s.currency):'--');color('auto-'+k,s&&(k==='today'||k==='floating')?s[k]:0);}write('auto-count',s?s.positions.length:'--');write('auto-markets',s?Number(!!state.gold)+Number(!!state.btc)+'/2':'--');write('auto-lot',s?s.lot:'--');write('auto-risk',s?s.risk+'%':'--');write('auto-daily',s?s.dailyLimit+'%':'--');write('auto-setups',s?s.maxSetups:'--');write('auto-risk-sync',s?'READ ONLY':'NO DATA');write('auto-risk-updated',s?(Number.isFinite(s.received)?'EA SNAPSHOT · '+new Date(s.received).toLocaleString():'CONNECTED EA SNAPSHOT · TIME UNAVAILABLE'):'WAITING FOR A FRESH EA SNAPSHOT.');updateConfirmation();write('positions-state',connected?'FRESH SNAPSHOT':'NO FRESH DATA');power.disabled=busy||!owner||(!enabled&&(!fresh||!s?.ready));$('auto-stop').disabled=busy||!owner;$('auto-save').disabled=busy||!owner||!fresh;$('auto-market').disabled=busy||!owner||!fresh;positionRows(s);historyRows();}
+ function paint(){
+  const fresh=!!state&&Date.now()-lastSeen<45000,connected=!!(fresh&&state.connected),s=connected?state.snapshot:null,enabled=!!state?.enabled,active=!!(connected&&s?.ready&&state.active),power=$('auto-power');
+  const syncing=restoring||!!(owner&&(resumePending||(!fresh&&(statusPending||authBusy))));
+  const phase=syncing?'syncing':!owner?'locked':!fresh?'unknown':!connected||!s?.brokerConnected?'offline':active?'active':enabled?'standby':'off';
+  const labels={syncing:'SYNCING',locked:'LOCKED',unknown:'UNKNOWN',offline:'OFFLINE',active:'ACTIVE',standby:'STANDBY',off:'OFF'};
+  power.dataset.state=phase;write('auto-power-label',labels[phase]);
+  write('auto-badge',syncing?'SYNCHRONIZING':!owner?'LOCKED':!fresh?'CLOUD UNKNOWN':connected?(s.brokerConnected?s.mode+' CONNECTED':'BROKER OFFLINE'):'MT5 OFFLINE');
+  write('auto-ready',syncing?'SYNCHRONIZING WITH CLOUD':active?'SYSTEM READY':!owner?'UNLOCK PRIVATE CONTROL':!fresh?'CLOUD STATUS UNAVAILABLE':!connected?'BROKER LINK OFFLINE':s?.reason||'SIGNALS ONLY');
+  $('auto-ready').dataset.active=String(active);write('auto-message',syncing?'SIGNALS ALWAYS ON · CHECKING AUTO STATUS':!owner?'SIGNALS ALWAYS ON · AUTO STATUS LOCKED':!fresh?'AUTO STATUS UNCONFIRMED · CHECK MT5':enabled?'AUTO REQUESTED · SIGNALS ALWAYS ON':'SIGNALS ONLY · NO NEW AUTOMATIC ENTRIES');$('auto-cloud-check').classList.toggle('ok',fresh);$('auto-ea-check').classList.toggle('ok',!!connected);$('auto-risk-check').classList.toggle('ok',!!s?.ready);write('auto-server',s?.server||'--');write('auto-account',s?.account||'--');write('auto-broker',s?.broker||'--');write('auto-mode',s?.mode||'--');write('auto-settings-mode',s?.mode||'--');for(const k of ['balance','equity','today','floating']){write('auto-'+k,s?money(s[k],s.currency):'--');color('auto-'+k,s&&(k==='today'||k==='floating')?s[k]:0);}write('auto-count',s?s.positions.length:'--');write('auto-markets',s?Number(!!state.gold)+Number(!!state.btc)+'/2':'--');write('auto-lot',s?s.lot:'--');write('auto-risk',s?s.risk+'%':'--');write('auto-daily',s?s.dailyLimit+'%':'--');write('auto-setups',s?s.maxSetups:'--');write('auto-risk-sync',s?'READ ONLY':'NO DATA');write('auto-risk-updated',s?(Number.isFinite(s.received)?'EA SNAPSHOT · '+new Date(s.received).toLocaleString():'CONNECTED EA SNAPSHOT · TIME UNAVAILABLE'):'WAITING FOR A FRESH EA SNAPSHOT.');updateConfirmation();write('positions-state',connected?'FRESH SNAPSHOT':'NO FRESH DATA');power.disabled=authBusy||busy||syncing||!owner||!fresh||!connected||(!enabled&&!s?.ready);$('auto-stop').disabled=authBusy||busy||!owner;$('auto-save').disabled=authBusy||busy||!owner||!fresh;$('auto-market').disabled=authBusy||busy||!owner||!fresh;$('auto-unlock').disabled=authBusy||busy;$('auto-remember').disabled=authBusy||busy;$('auto-lock').disabled=authBusy;positionRows(s);historyRows();}
  function accept(next){const previous=state;state=next;lastSeen=Date.now();if(!previous||previous.gold!==next.gold||previous.btc!==next.btc){$('auto-market').value=next.gold?(next.btc?'both':'gold'):(next.btc?'btc':'none');}paint();}
- async function refresh(){if(busy||!owner||document.hidden)return;const e=epoch;busy=true;try{const next=await rpc('/auto/status',{});if(e===epoch){accept(next);write('auto-auth-status',unlockMessage());}}catch(err){if(e===epoch){if(err.status===401)rejectOwner();else{lastSeen=0;write('auto-auth-status','STATUS REQUEST FAILED: '+err.message+' · RETRY WHEN CONNECTED.');}}}finally{busy=false;paint();}}
+ async function refresh(){if(busy||!owner||document.hidden)return;resumePending=false;const e=epoch;busy=true;statusPending=true;paint();try{const next=await rpc('/auto/status',{});if(e===epoch){accept(next);write('auto-auth-status',unlockMessage());}}catch(err){if(e===epoch){if(err.status===401){await rejectOwner();broadcastLock();}else{lastSeen=0;write('auto-auth-status','STATUS REQUEST FAILED: '+err.message+' · RETRY WHEN CONNECTED.');}}}finally{busy=false;statusPending=false;paint();flushResume();}}
+ function flushResume(){if(resumePending&&owner&&!authBusy&&!busy&&!document.hidden){lastSeen=0;refresh();}}
+ function resume(){if(document.hidden||!owner||authBusy)return;lastSeen=0;resumePending=true;paint();flushResume();}
  function reportControl(message,error=false){const e=$('auto-control-status');e.hidden=!message;e.dataset.error=String(error);e.textContent=message;}
  function selectedMarket(){const market=$('auto-market').value;return {market,gold:market==='both'||market==='gold',btc:market==='both'||market==='btc'};}
  function canEnable(m){return !!(owner&&state?.connected&&Date.now()-lastSeen<45000&&state.snapshot?.ready&&state.accountRef&&(m.gold||m.btc));}
  function fingerprint(){const s=state?.snapshot;return JSON.stringify([state?.accountRef,!!state?.enabled,s?.mode,s?.lot,s?.risk,s?.dailyLimit,s?.maxSetups]);}
  function updateConfirmation(){if(!pending)return;const valid=pending.epoch===epoch&&pending.fingerprint===fingerprint()&&canEnable(pending)&&selectedMarket().market===pending.market;const warning=$('auto-confirm-error');warning.hidden=valid;warning.dataset.error='true';warning.textContent=valid?'':'ACCOUNT, SETTINGS OR READINESS CHANGED. CANCEL AND REVIEW AGAIN.';$('auto-confirm-yes').disabled=busy||!valid;}
- function control(enabled){if(busy||!owner)return;const m=selectedMarket();if(!enabled){sendControl(false,m,state?.accountRef||'');return;}if(!canEnable(m)){reportControl('EA NOT READY. CHECK MT5 AND REFRESH.',true);return;}if(state.enabled&&state.gold===m.gold&&state.btc===m.btc){reportControl('MARKET SELECTION ALREADY SAVED.');return;}
+ function control(enabled){if(authBusy||busy||!owner)return;const m=selectedMarket();if(!enabled){sendControl(false,m,state?.accountRef||'');return;}if(!canEnable(m)){reportControl('EA NOT READY. CHECK MT5 AND REFRESH.',true);return;}if(state.enabled&&state.gold===m.gold&&state.btc===m.btc){reportControl('MARKET SELECTION ALREADY SAVED.');return;}
   const s=state.snapshot;pending={...m,epoch,fingerprint:fingerprint(),ref:state.accountRef};const d=$('auto-confirm-dialog');write('auto-confirm-title',state.enabled?'UPDATE AUTO MARKETS':'ACTIVATE FULL AUTO');write('auto-confirm-mode',s.mode+' ACCOUNT');$('auto-confirm-mode').dataset.mode=s.mode;write('auto-confirm-account',s.account+' · '+s.server);write('auto-confirm-markets',m.gold?(m.btc?'GOLD & BITCOIN':'GOLD'):'BITCOIN');write('auto-confirm-lot',s.lot);write('auto-confirm-risk',s.risk+'%');write('auto-confirm-daily',s.dailyLimit+'%');write('auto-confirm-setups',s.maxSetups);write('auto-confirm-yes',state.enabled?'APPLY MARKETS':'ACTIVATE');write('auto-confirm-note','UP TO TWO ORDERS PER QUALIFIED SIGNAL. MT5 LIMITS APPLY; SIGNALS CONTINUE.');write('auto-confirm-warning',s.mode==='REAL'?'REAL MONEY MAY BE LOST. RISK LIMITS ARE ESTIMATES, NOT GUARANTEES.':'DEMO ACCOUNT. RISK LIMITS ARE ESTIMATES, NOT GUARANTEES.');reportControl('');updateConfirmation();if(typeof d.showModal==='function'){if(!d.open)d.showModal();}else{pending=null;reportControl('THIS BROWSER DOES NOT SUPPORT THE SECURE ACTIVATION PANEL. USE AN UPDATED BROWSER.',true);}}
  const confirmDialog=$('auto-confirm-dialog');$('auto-confirm-cancel').addEventListener('click',()=>{pending=null;confirmDialog.close();});confirmDialog.addEventListener('cancel',()=>{pending=null;});confirmDialog.addEventListener('close',()=>{pending=null;});$('auto-confirm-yes').addEventListener('click',()=>{if(!pending||busy)return;updateConfirmation();if($('auto-confirm-yes').disabled)return;const m=pending;pending=null;confirmDialog.close();sendControl(true,m,m.ref);});
- async function sendControl(enabled,m,ref){if(busy||!owner)return;if(enabled&&(!canEnable(m)||state.accountRef!==ref)){reportControl('ACTIVATION NOT SENT. ACCOUNT OR READINESS CHANGED.',true);return;}busy=true;reportControl(enabled?'SENDING AUTO AUTHORIZATION…':'STOP REQUEST IN PROGRESS…');paint();const e=epoch;try{const next=await rpc('/auto/control',{enabled,gold:m.gold,btc:m.btc,accountRef:ref});if(e===epoch){accept(next);write('auto-auth-status','CONTROL SAVED.');reportControl(enabled?'AUTO REQUEST SAVED · CHECK ACTIVE STATUS.':'NEW AUTO ENTRIES DISABLED. IN-FLIGHT ORDERS MAY STILL COMPLETE.');}}catch(err){if(e===epoch){if(err.status===401)rejectOwner();else lastSeen=0;reportControl('CONTROL NOT CONFIRMED: '+err.message+'. CHECK MT5 BEFORE ASSUMING EXECUTION STOPPED.',true);}}finally{busy=false;paint();}}
- $('auto-power').addEventListener('click',()=>control(!state?.enabled));$('auto-stop').addEventListener('click',()=>control(false));$('auto-save').addEventListener('click',()=>control(!!state?.enabled));$('auto-unlock').addEventListener('click',async()=>{if(busy)return;const k=$('auto-key').value.trim();$('auto-key').value='';if(!validKey(k)){write('auto-auth-status','ENTER THE 64-CHARACTER PRIVATE OWNER KEY.');return;}forgetSession();owner=k;epoch++;state=null;lastSeen=0;await refresh();if(state){select('auto');}else{owner='';paint();}});$('auto-lock').addEventListener('click',()=>{epoch++;forgetSession();owner='';state=null;lastSeen=0;write('auto-auth-status','LOCKED. AUTO MODE MAY STILL BE RUNNING.');paint();});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&owner&&(view!=='signals'||!lastSeen))refresh();});setInterval(()=>{if(owner&&!document.hidden&&(view!=='signals'||!lastSeen))refresh();paint();},20000);select(initialView(),true);paint();if(owner){write('auto-auth-status','RESTORING PRIVATE CONTROL · VERIFYING CLOUD STATUS.');refresh();}
+ async function sendControl(enabled,m,ref){if(authBusy||busy||!owner)return;if(enabled&&(!canEnable(m)||state.accountRef!==ref)){reportControl('ACTIVATION NOT SENT. ACCOUNT OR READINESS CHANGED.',true);return;}busy=true;reportControl(enabled?'SENDING AUTO AUTHORIZATION…':'STOP REQUEST IN PROGRESS…');paint();const e=epoch;try{const next=await rpc('/auto/control',{enabled,gold:m.gold,btc:m.btc,accountRef:ref});if(e===epoch){accept(next);write('auto-auth-status','CONTROL SAVED.');reportControl(enabled?'AUTO REQUEST SAVED · CHECK ACTIVE STATUS.':'NEW AUTO ENTRIES DISABLED. IN-FLIGHT ORDERS MAY STILL COMPLETE.');}}catch(err){if(e===epoch){if(err.status===401){await rejectOwner();broadcastLock();}else lastSeen=0;reportControl('CONTROL NOT CONFIRMED: '+err.message+'. CHECK MT5 BEFORE ASSUMING EXECUTION STOPPED.',true);}}finally{busy=false;paint();flushResume();}}
+ $('auto-power').addEventListener('click',()=>control(!state?.enabled));$('auto-stop').addEventListener('click',()=>control(false));$('auto-save').addEventListener('click',()=>control(!!state?.enabled));
+ $('auto-unlock').addEventListener('click',async()=>{
+  if(authBusy||busy)return;const k=$('auto-key').value.trim(),keep=$('auto-remember').checked;$('auto-key').value='';
+  if(!validKey(k)){write('auto-auth-status','ENTER THE 64-CHARACTER PRIVATE OWNER KEY.');return;}
+  authBusy=true;clearAuth();const e=epoch;paint();write('auto-auth-status','VERIFYING PRIVATE ACCESS…');
+  try{
+   const cleared=await eraseDevice();if(e!==epoch)return;
+   if(!cleared&&!keep){write('auto-auth-status','COULD NOT REMOVE PREVIOUS DEVICE ACCESS. RETRY OR USE BROWSER SITE DATA SETTINGS.');return;}
+   owner=k;await refresh();if(e!==epoch)return;
+   if(!state){forgetSession();owner='';return;}
+   if(keep){remembered=await saveDevice(k,e);if(e!==epoch)return;saveFailed=!remembered;if(remembered)forgetSession();}
+   write('auto-auth-status',unlockMessage());select('auto');
+  }finally{authBusy=false;paint();}
+ });
+ $('auto-lock').addEventListener('click',async()=>{
+  if(authBusy)return;authBusy=true;clearAuth();paint();broadcastLock();
+  const cleared=await eraseDevice();authBusy=false;paint();
+  write('auto-auth-status',cleared?'LOCKED · SAVED ACCESS REMOVED. AUTO MODE MAY STILL BE RUNNING.':'LOCKED IN THIS WINDOW. COULD NOT ERASE SAVED ACCESS; RETRY LOCK OR USE BROWSER SITE DATA SETTINGS.');
+ });
+ document.addEventListener('visibilitychange',resume);
+ window.addEventListener('pageshow',event=>{if(event.persisted)resume();});
+ setInterval(()=>{if(owner&&!authBusy&&!document.hidden&&(view!=='signals'||!lastSeen))refresh();paint();},20000);
+ select(initialView(),true);paint();
+ (async()=>{const e=epoch;write('auto-auth-status','CHECKING SAVED DEVICE ACCESS…');try{
+  const saved=await restoreDevice();if(e!==epoch)return;
+  owner=saved||restoreSession();remembered=!!saved;if(remembered)forgetSession();
+  if(owner){write('auto-auth-status','RESTORING PRIVATE CONTROL · VERIFYING CLOUD STATUS.');await refresh();}
+  else write('auto-auth-status','ENTER YOUR OWNER KEY ONCE AND REMEMBER THIS DEVICE. LOCK TO FORGET SAVED ACCESS.');
+ }catch{if(e===epoch){owner=restoreSession();saveFailed=true;if(owner)await refresh();else write('auto-auth-status','DEVICE STORAGE UNAVAILABLE. ENTER THE OWNER KEY TO UNLOCK.');}}
+ finally{restoring=false;authBusy=false;paint();flushResume();}})();
 })();

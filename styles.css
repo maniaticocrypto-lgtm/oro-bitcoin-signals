@@ -101,3 +101,11 @@
 .auto-control-status{border:1px solid #715820;border-radius:9px;padding:9px;color:#eac677;font-size:10px;line-height:1.45;margin:12px 0 0;overflow-wrap:anywhere}.auto-control-status[data-error=true]{border-color:#a95a50;color:#ffb2a7}.mt5-source{font-size:11px;font-weight:800;letter-spacing:.025em;color:#e7b74d;margin:7px 0 4px}.mt5-risk-grid .mt5-input-name{font-size:9px;display:block;color:#a9aeb7;margin-top:5px;overflow-wrap:anywhere}.mt5-risk-grid strong{margin-top:6px}.mt5-fixed{border:1px solid #59451e;border-radius:9px;background:#12100e;padding:10px;display:grid;grid-template-columns:1fr 1.3fr;gap:9px;align-items:center}.mt5-fixed span{font-size:9px;color:#b9a16a;font-weight:800}.mt5-fixed strong{font-size:11px;text-align:right}.mt5-risk-panel .section-title h3{font-size:12px}.mt5-risk-panel .section-title .tag{white-space:nowrap;font-size:9px}
 
 .mt5-risk-grid .mt5-input-name{text-transform:none}
+
+/* Remember-device preference, scoped to the secure control panel. */
+.auto-settings label.onyx-remember{display:flex;align-items:center;gap:10px;padding:11px 10px;margin:10px 0 12px;border:1px solid #715820;border-radius:10px;background:#11110f;color:#efd18a;font-size:11px;cursor:pointer;min-height:44px;letter-spacing:.03em}.auto-settings .onyx-remember input{width:20px;height:20px;min-width:20px;min-height:20px;margin:0;padding:0;accent-color:#e4b956;flex:0 0 20px}.onyx-remember span{min-width:0}.onyx-remember small{display:block;margin-top:4px;font-size:9px;line-height:1.4;color:#b0b3bd;font-weight:500}.onyx-device-note{font-size:10px;line-height:1.5;opacity:.85}
+
+/* Synchronization and unknown/offline states must never inherit the red OFF ring. */
+.auto-power[data-state=syncing]{color:#f4d27e;border-color:#d2ab54;background:radial-gradient(circle at center,#352910,#151109 72%);box-shadow:0 0 0 4px #85612266,0 0 0 7px #5c461c44,inset 0 0 16px #c79c3433}
+.auto-power[data-state=locked],.auto-power[data-state=unknown],.auto-power[data-state=offline]{color:#a9b3c0;border-color:#58616d;background:radial-gradient(circle at center,#242830,#101216 72%);box-shadow:0 0 0 4px #50555d55,0 0 0 7px #383c4344,inset 0 0 16px #51576222}
+.auto-power[data-state=syncing] strong,.auto-power[data-state=offline] strong{font-size:clamp(10px,3vw,14px);letter-spacing:.015em}
