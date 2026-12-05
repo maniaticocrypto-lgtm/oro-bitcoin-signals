@@ -4,6 +4,10 @@ const API = 'https://biquote.io/api';
 const INTERVALS = {'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
 const MAX_QUOTE_AGE = 300000;
 const HISTORY_KEY = 'obs-history';
+const ASSET_KEY = 'obs-selected-asset-v1';
+const isAsset = asset => asset==='XAUUSD'||asset==='BTCUSD';
+function rememberAsset(asset){if(isAsset(asset))try{localStorage.setItem(ASSET_KEY,asset);}catch{}}
+function rememberedAsset(){try{const asset=localStorage.getItem(ASSET_KEY);return isAsset(asset)?asset:'XAUUSD';}catch{return 'XAUUSD';}}
 // Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
 const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,stopBufferAtr:.20,targetBufferAtr:.10,minStopAtr:.50,minRR1:1.50,minRR2:2.50});
 // V11: entry frames only; H4/D1 are contextual, never signal generators.
@@ -69,7 +73,7 @@ function applyIntradayFilters(asset,tf,setup,q,av,context,costRules=COST_RULES) 
 
 const SCAN_TFS=Object.freeze([...ENTRY_TFS,...CONTEXT_TFS]);
 const POLL_MS=30000, BOUNDARY_DELAY=5000;
-let requestId=0, activeRequest=null, expiryTimer=null, scanTimer=null, preferredTf=null;
+let requestId=0, activeRequest=null, expiryTimer=null, scanTimer=null, preferredAlert=null;
 const candleCache=new Map(), lastDisplayed=new Map(), previousMarketState=new Map();
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '--';
 const num = n => (n === null || n === undefined || n === '' || typeof n === 'boolean') ? NaN : Number(n);
@@ -383,19 +387,29 @@ function scheduleExpiry(q,r){
 }
 function paintScan(asset,q,frames,preferred,context){
   clearTimeout(expiryTimer);expiryTimer=null;
-  const r=chooseFrame(frames,preferred),count=frames.filter(x=>!x.block).length;
+  // Notification opens the alerted timeframe first, not an unrelated higher-ranked setup.
+  // Its prices are always recalculated from fresh data; no notification prices are reused.
+  const r=preferred?frames.find(frame=>frame.tf===preferred.tf)??null:chooseFrame(frames),count=frames.filter(x=>!x.block).length;
+  const alertExpired=preferred?.expiresAt!=null&&Date.now()>=preferred.expiresAt;
+  const alertChanged=!!(preferred&&r&&r.action!=='WAIT'&&((preferred.action&&r.action!==preferred.action)||(preferred.candle!=null&&r.c.at(-1).time!==preferred.candle)));
+  const alertUnavailable=!!(preferred&&(!r||r.block||r.action==='WAIT'||alertExpired||alertChanged));
   text('scan-status',q?.state==='closed'?'MARKET CLOSED':!q?.fresh?'QUOTE UNAVAILABLE':`${count}/4 TF CHECKED`);
   if(q)renderQuote(q);else{setConnection('error');text('price',r?fmt(r.c.at(-1).close):'--');text('price-state',r?`HISTORICAL CANDLE CLOSE ONLY | ${stamp(r.c.at(-1).time+INTERVALS[r.tf])}`:'QUOTE UNAVAILABLE');}
   clearLevels();setSignal('WAIT');
-  text('signal-heading',r?`CURRENT SIGNAL · ${TF_LABELS[r.tf]}`:'CURRENT SIGNAL');
+  text('signal-heading',r||preferred?`CURRENT SIGNAL · ${TF_LABELS[r?.tf??preferred.tf]}`:'CURRENT SIGNAL');
   if(!r){
     text('score','--%');text('score-label','CONFLUENCE SCORE*');clearContext('INSUFFICIENT VALID DATA.');setContextState('UNAVAILABLE','wait');
-    text('status','ANALYSIS UNAVAILABLE. AUTOMATIC SCANNER WILL RETRY.');text('explanation','WAIT: NO TIMEFRAME HAS ENOUGH VALID CLOSED CANDLES.');
+    text('status',preferred?'ALERT NOT VERIFIED. AUTOMATIC SCANNER WILL RETRY.':'ANALYSIS UNAVAILABLE. AUTOMATIC SCANNER WILL RETRY.');text('explanation',preferred?'WAIT: FRESH DATA FOR THE ALERTED TIMEFRAME IS UNAVAILABLE. NO ACTIVE ENTRY, STOP OR TARGETS.':'WAIT: NO TIMEFRAME HAS ENOUGH VALID CLOSED CANDLES.');
     scheduleExpiry(q,null);return;
   }
   const {a,c,tf,block,setup,action}=r;
   renderAnalysis(a,c,tf);setSignal(action);setContextState(block?'HISTORICAL':'RECENT DATA',block?'wait':'');
-  if(block){text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);text('explanation',`WAIT: ${block}. ${TF_LABELS[tf]} CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);}
+  if(alertUnavailable){
+    setSignal('WAIT');clearLevels();
+    text('status','ALERT NO LONGER VERIFIED. AUTOMATIC SCANNING CONTINUES.');
+    const reason=alertExpired?'THE ORIGINAL ALERT EXPIRED.':alertChanged?'THE ORIGINAL ALERT DIRECTION OR CANDLE HAS CHANGED.':block?`${block}.`:setup?.reason||'THE ALERTED TIMEFRAME NO LONGER PASSES ALL SIGNAL FILTERS.';
+    text('explanation',`WAIT: ${TF_LABELS[tf]} ${reason} NO ACTIVE ENTRY, STOP OR TARGETS FOR THIS ALERT.`);
+  }else if(block){text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);text('explanation',`WAIT: ${block}. ${TF_LABELS[tf]} CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);}
   else if(action==='WAIT'){
     text('status',!context?.ready?'HIGHER-TIMEFRAME CONTEXT UNAVAILABLE. AUTOMATIC RETRY.':count===4?'NO QUALIFIED SIGNAL ACROSS 4 TIMEFRAMES.':'NO QUALIFIED SIGNAL IN AVAILABLE TIMEFRAMES. SCAN INCOMPLETE.');
     text('explanation',setup?`WAIT: ${TF_LABELS[tf]} ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`:a.score<90?`WAIT: ${TF_LABELS[tf]} FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO TRADE SIGNAL.`:`WAIT: ${TF_LABELS[tf]} DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO TRADE SIGNAL.`);
@@ -434,7 +448,7 @@ async function scanSelected(reset=false){
     if(q){if(previousMarketState.get(asset)==='closed'&&q.fresh){for(const tf of SCAN_TFS)candleCache.delete(asset+'|'+tf);}previousMarketState.set(asset,q.state);}
     const context=higherContext(new Map(results),q,now);
     const frames=[];for(const [tf,c] of results){try{const r=evaluateFrame(tf,c,q,now,asset,context);if(r)frames.push(r);}catch{/* One failed entry timeframe cannot block the others. */}}
-    const preference=preferredTf;preferredTf=null;
+    const preference=preferredAlert;preferredAlert=null;
     paintScan(asset,q,frames,preference,context);
   }catch(e){if(current()){resetView();setConnection('error');text('status','SCAN ERROR. AUTOMATIC RETRY.');text('explanation','WAIT: NO VERIFIED SIGNAL.');}}
   finally{if(id===requestId){activeRequest=null;if(!document.hidden)scanTimer=setTimeout(()=>scanSelected(),POLL_MS);}}
@@ -461,12 +475,24 @@ function renderHistory() {
   }
 }
 $('clear-history').addEventListener('click',()=>{try{localStorage.removeItem(HISTORY_KEY);}catch{} renderHistory();});
-const launchParams=new URLSearchParams(location.search);
-if(['XAUUSD','BTCUSD'].includes(launchParams.get('asset'))){
-  $('asset').value=launchParams.get('asset');$('asset').dispatchEvent(new Event('change'));
-  if(ENTRY_TFS.includes(launchParams.get('tf')))preferredTf=launchParams.get('tf');
+// Explicit notification navigation takes priority over the last manually selected asset.
+const launchUrl=new URL(location.href),launchParams=launchUrl.searchParams;
+const launchAsset=launchParams.get('asset'),launchTf=launchParams.get('tf');
+$('asset').value=isAsset(launchAsset)?launchAsset:rememberedAsset();
+rememberAsset($('asset').value);
+if(isAsset(launchAsset)&&ENTRY_TFS.includes(launchTf)){
+  const action=launchParams.get('action');
+  const integerParam=key=>{const value=launchParams.get(key);return value&&/^\d{1,16}$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):null;};
+  preferredAlert={tf:launchTf,action:['BUY','SELL'].includes(action)?action:null,candle:integerParam('candle'),expiresAt:integerParam('expires')};
 }
-$('asset').addEventListener('change',()=>{preferredTf=null;scanSelected(true);});
+// Consume the deep link once so a later reload cannot override the remembered asset.
+if(['asset','tf','action','candle','expires'].some(k=>launchParams.has(k))){
+  for(const k of ['asset','tf','action','candle','expires'])launchParams.delete(k);
+  try{window.history.replaceState(window.history.state,'',launchUrl.href);}catch{}
+}
+// Refresh the existing session label; extras.js has already attached its change listener.
+$('asset').dispatchEvent(new Event('change'));
+$('asset').addEventListener('change',()=>{rememberAsset($('asset').value);preferredAlert=null;scanSelected(true);});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){++requestId;activeRequest?.abort();activeRequest=null;clearTimeout(scanTimer);clearTimeout(expiryTimer);scanTimer=expiryTimer=null;}
   else scanSelected(true);

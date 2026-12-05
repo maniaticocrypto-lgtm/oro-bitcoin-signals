@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v11';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=11','./app.js','./app.js?v=11','./extras.js','./extras.js?v=11','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v11.2';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=11.2','./app.js','./app.js?v=11.2','./extras.js','./extras.js?v=11.2','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -36,19 +36,31 @@ self.addEventListener('fetch',event=>{
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   let m; try {m=event.data.json();} catch {m={title:'GOLD & BTC SIGNALS',body:'OPEN THE APP TO CHECK ALERTS.'};}
   if(!m||typeof m!=='object') return;
+  const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt};
   if(m.expiresAt && Date.now()>m.expiresAt) {
-    return self.registration.showNotification('GOLD & BTC SIGNALS',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg'});
+    return self.registration.showNotification('GOLD & BTC SIGNALS',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg',data});
   }
-  await self.registration.showNotification(String(m.title||'GOLD & BTC SIGNALS').slice(0,120),{body:String(m.body||'OPEN THE APP').slice(0,800),tag:String(m.tag||'obs-alert').slice(0,150),icon:'./icon.svg',data:{asset:m.asset,tf:m.tf}});
+  await self.registration.showNotification(String(m.title||'GOLD & BTC SIGNALS').slice(0,120),{body:String(m.body||'OPEN THE APP').slice(0,800),tag:String(m.tag||'obs-alert').slice(0,150),icon:'./icon.svg',data});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
   const url=new URL('./',self.registration.scope), d=event.notification.data||{};
-  if(['XAUUSD','BTCUSD'].includes(d.asset)&&['5m','15m','30m','1h'].includes(d.tf)){url.searchParams.set('asset',d.asset);url.searchParams.set('tf',d.tf);}
+  if(['XAUUSD','BTCUSD'].includes(d.asset)){
+    url.searchParams.set('asset',d.asset);
+    if(['5m','15m','30m','1h'].includes(d.tf)){
+      url.searchParams.set('tf',d.tf);
+      // V11 already includes the asset, timeframe, direction and candle in its alert tag.
+      const match=/^obs-(XAUUSD|BTCUSD)-(5m|15m|30m|1h)-(BUY|SELL)-(\d{1,16})$/.exec(event.notification.tag||'');
+      if(match&&match[1]===d.asset&&match[2]===d.tf){url.searchParams.set('action',match[3]);url.searchParams.set('candle',match[4]);}
+      if(Number.isSafeInteger(d.expiresAt)&&d.expiresAt>0)url.searchParams.set('expires',String(d.expiresAt));
+    }
+  }
   event.waitUntil((async()=>{
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
     const client=windows.find(c=>c.url.startsWith(self.registration.scope));
-    if(client){await client.navigate(url.href);return client.focus();}
+    if(client){
+      try{const navigated=await client.navigate(url.href);if(navigated)return await navigated.focus();}catch{}
+    }
     return self.clients.openWindow(url.href);
   })());
 });
