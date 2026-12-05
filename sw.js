@@ -1,6 +1,6 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v14.0-onyx3';
+const CACHE=PREFIX+'v14.0-onyx4';
 const FILES=['./','./index.html','./styles.css','./styles.css?v=14.0-onyx3','./auto.js','./auto.js?v=14.0-onyx2','./app.js','./app.js?v=13.1','./extras.js','./extras.js?v=13.1','./intelligence.js','./intelligence.js?v=13.1','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
