@@ -9,7 +9,7 @@ const isAsset = asset => asset==='XAUUSD'||asset==='BTCUSD';
 function rememberAsset(asset){if(isAsset(asset))try{localStorage.setItem(ASSET_KEY,asset);}catch{}}
 function rememberedAsset(){try{const asset=localStorage.getItem(ASSET_KEY);return isAsset(asset)?asset:'XAUUSD';}catch{return 'XAUUSD';}}
 // Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
-const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,stopBufferAtr:.20,targetBufferAtr:.10,minStopAtr:.50,minRR1:1.50,minRR2:2.50});
+const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,stopBufferAtr:.20,targetBufferAtr:.10,minStopAtr:.50,minRR1:1.25,minRR2:1.75});
 // V11: entry frames only; H4/D1 are contextual, never signal generators.
 const ENTRY_TFS=Object.freeze(['5m','15m','30m','1h']);
 const CONTEXT_TFS=Object.freeze(['4h','1d']);
@@ -51,7 +51,7 @@ function applyIntradayFilters(asset,tf,setup,q,av,context,costRules=COST_RULES) 
   const risk=Math.round(d*(l.entry-l.sl)*100),r1=Math.round(d*(l.tp1-l.entry)*100),r2=Math.round(d*(l.tp2-l.entry)*100);
   if(!Number.isSafeInteger(cost)||cost<0||risk<=0)return fail('INVALID ESTIMATED TRADING COST OR RISK.');
   const ratios=[(r1-cost)/(risk+cost),(r2-cost)/(risk+cost)];
-  if(2*(r1-cost)<3*(risk+cost)||2*(r2-cost)<5*(risk+cost))return fail(`INSUFFICIENT REWARD AFTER FEED SPREAD AND CONFIGURED COSTS: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. REQUIRED 1:1.50 / 1:2.50.`,ratios);
+  if(4*(r1-cost)<5*(risk+cost)||4*(r2-cost)<7*(risk+cost))return fail(`INSUFFICIENT REWARD AFTER FEED SPREAD AND CONFIGURED COSTS: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. REQUIRED 1:1.25 / 1:1.75.`,ratios);
   // A confirmed H4/D1 barrier inside the target path vetoes the setup. Keep the
   // original entry-TF SL and TPs; no higher-TF levels displayed or substituted.
   for(const item of context.items){
@@ -243,10 +243,10 @@ function evaluateSetup(bias,q,av,structure) {
   if(reward1<=0||reward2<=reward1) return fail(`NEAREST ${targetName} IS TOO CLOSE OR TARGETS OVERLAP AFTER SPREAD AND BUFFER.`);
   if(risk/100<av*STRUCTURE_RULES.minStopAtr) return fail('STRUCTURE STOP IS TOO TIGHT (LESS THAN 0.50 ATR).');
   const ratios=[reward1/risk,reward2/risk];
-  // Integer cents let us enforce the exact 1.50 and 2.50 thresholds before display rounding.
-  const fails1=2*reward1<2*STRUCTURE_RULES.minRR1*risk, fails2=2*reward2<2*STRUCTURE_RULES.minRR2*risk;
+  // Integer cents let us enforce the exact 1.25 and 1.75 thresholds before display rounding.
+  const fails1=4*reward1<5*risk, fails2=4*reward2<7*risk;
   if(fails1||fails2) {
-    return fail(`INSUFFICIENT REWARD: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. ${fails1&&fails2?'BOTH TARGETS':fails1?'TP1':'TP2'} BELOW MINIMUM (UNROUNDED). REQUIRED 1:1.50 / 1:2.50. NO TARGETS SKIPPED OR EXTENDED.`,ratios);
+    return fail(`INSUFFICIENT REWARD: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. ${fails1&&fails2?'BOTH TARGETS':fails1?'TP1':'TP2'} BELOW MINIMUM (UNROUNDED). REQUIRED 1:1.25 / 1:1.75. NO TARGETS SKIPPED OR EXTENDED.`,ratios);
   }
   return {action:bias,levels:{entry:entry/100,sl:sl/100,tp1:tp1/100,tp2:tp2/100},ratios,target1Zone:{low:target1.low,high:target1.high},reason:`STOP BEYOND ${stopName}; TP1 AND TP2 BEFORE THE NEXT TWO ${targetName} ZONES. BOTH REWARD FILTERS PASSED.`,spread};
 }
@@ -528,7 +528,7 @@ function readHistory() {
 }
 function saveHistory(asset,tf,action,score,price,candle) {
   const h=readHistory();if(h.some(x=>x.asset===asset&&x.tf===tf&&x.action===action&&x.candle===candle))return;
-  h.unshift({asset,tf,action,score,price,candle,version:12,time:new Date().toLocaleString()});
+  h.unshift({asset,tf,action,score,price,candle,version:13,time:new Date().toLocaleString()});
   try {localStorage.setItem(HISTORY_KEY,JSON.stringify(h.slice(0,30)));}catch {/* Storage may be disabled. */}
   renderHistory();
 }
@@ -536,18 +536,18 @@ function renderHistory() {
   const local=readHistory().filter(x=>x&&isAsset(x.asset)&&Object.hasOwn(INTERVALS,x.tf)&&['BUY','SELL','WAIT'].includes(x.action)&&Number.isFinite(x.score)&&positive(x.price));
   const cloud=window.obsDashboard.fresh()?window.obsDashboard.history():[];
   const root=$('history');root.replaceChildren();
-  text('history-source',window.obsDashboard.fresh()?'CLOUD SAMPLED OUTCOMES · BOTH ASSETS · LOCAL RECORDS UNTRACKED':'LOCAL HISTORY ONLY · CLOUD RESULTS NOT VERIFIED');
+  $('history-source').hidden=window.obsDashboard.fresh();text('history-source',window.obsDashboard.fresh()?'':'CLOUD HISTORY UNAVAILABLE.');
   const known=new Set(cloud.map(x=>x.id));
   const rows=[...cloud.map(x=>({...x,cloud:true,price:x.entry,time:stamp(x.created)})),...local.filter(x=>!known.has(intel.recordId(x.asset,x.tf,x.candle,x.action)))].slice(0,12);
   if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='NO SAVED SIGNALS YET.';root.append(p);return;}
-  const labels={IN_PROGRESS:'IN PROGRESS',TP1_HIT:'TP1 HIT · TRACKING',TP2_HIT:'TP2 HIT',SL_HIT:'SL HIT',TP1_THEN_SL:'TP1 THEN SL',TP1_ONLY:'TP1 HIT · TIME LIMIT',EXPIRED:'TIME LIMIT · NO HIT',UNVERIFIED:'UNVERIFIED'};
+  const labels={IN_PROGRESS:'IN PROGRESS',TP1_HIT:'TP1 HIT · TRACKING',TP2_HIT:'TP2 HIT',SL_HIT:'SL HIT',TP1_THEN_SL:'TP1 THEN SL',IN_PROGRESS_GAP:'TRACKING · DATA GAP',TP1_HIT_GAP:'TP1 OBSERVED · DATA GAP',TP1_ONLY:'UNVERIFIED',EXPIRED:'UNVERIFIED',UNVERIFIED:'UNVERIFIED'};
   for(const x of rows){
     const div=document.createElement('div');div.className='history-item';
     const left=document.createElement('span'),right=document.createElement('span'),small=document.createElement('small'),strong=document.createElement('strong'),outcome=document.createElement('small');
-    left.append(`${x.asset} / ${TF_LABELS[x.tf]||x.tf.toUpperCase()}`,document.createElement('br'));small.textContent=`${String(x.time??'')} | ${x.cloud?'CLOUD V12':x.version>=6?'V'+x.version+' LOCAL':'PRE-V6 LOCAL'}`;left.append(small);
+    left.append(`${x.asset} / ${TF_LABELS[x.tf]||x.tf.toUpperCase()}`,document.createElement('br'));small.textContent=String(x.time??'');left.append(small);
     strong.className=x.action.toLowerCase();strong.textContent=`${x.action} ${x.score}%`;
-    const overdue=x.cloud&&['IN_PROGRESS','TP1_HIT'].includes(x.outcome)&&Date.now()-x.last_quote>intel.TRACK_RULES.maxGap;
-    const state=x.cloud?(overdue?'UNVERIFIED':x.outcome):'LOCAL';outcome.className='history-outcome';outcome.dataset.state=state;outcome.textContent=x.cloud?(overdue?'SAMPLES OVERDUE':labels[state]||'UNVERIFIED'):'LOCAL · UNTRACKED';if(x.cloud)outcome.title=x.reason||'';
+    const overdue=x.cloud&&['IN_PROGRESS','TP1_HIT','IN_PROGRESS_GAP','TP1_HIT_GAP'].includes(x.outcome)&&Date.now()-x.last_quote>intel.TRACK_RULES.maxGap;
+    const state=x.cloud?x.outcome:'LOCAL';outcome.className='history-outcome';outcome.dataset.state=state;outcome.textContent=x.cloud?(overdue&&['IN_PROGRESS','TP1_HIT'].includes(state)?'TRACKING · SAMPLES OVERDUE':labels[state]||'UNVERIFIED'):'NOT TRACKED';if(x.cloud)outcome.title=x.reason||'';
     right.append(strong,document.createElement('br'),fmt(x.price),outcome);div.append(left,right);root.append(div);
   }
 }

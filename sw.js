@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v12';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=12','./app.js','./app.js?v=12','./extras.js','./extras.js?v=12','./intelligence.js','./intelligence.js?v=12','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v13';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=13','./app.js','./app.js?v=13','./extras.js','./extras.js?v=13','./intelligence.js','./intelligence.js?v=13','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));

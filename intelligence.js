@@ -1,9 +1,9 @@
 'use strict';
 (function(){
-// V12: validity, sampled hypothetical outcomes, and calendar helpers.
-// No strategy votes, sizing, or trade execution are changed.
-const TRACK_RULES=Object.freeze({maxEntryDriftR:.25,maxSampleAge:90000,maxGap:150000,observeBars:4,newsLead:15*60000,newsCacheAge:6*60000});
-const OPEN_OUTCOMES=new Set(['IN_PROGRESS','TP1_HIT']);
+// V13: validity, sampled hypothetical outcomes, and calendar helpers.
+// Strategy votes, sizing, and trade execution are unchanged.
+const TRACK_RULES=Object.freeze({maxEntryDriftR:.25,maxSampleAge:90000,maxGap:150000,newsLead:15*60000,newsCacheAge:6*60000});
+const OPEN_OUTCOMES=new Set(['IN_PROGRESS','TP1_HIT','IN_PROGRESS_GAP','TP1_HIT_GAP']);
 const positive=x=>Number.isFinite(x)&&x>0;
 const recordId=(asset,tf,candle,action)=>`${asset}|${tf}|${candle}|${action}`;
 const validId=x=>typeof x==='string'&&/^(XAUUSD|BTCUSD)\|(5m|15m|30m|1h)\|\d{1,16}\|(BUY|SELL)$/.test(x);
@@ -19,7 +19,7 @@ function entryValidity(s,q,now){
  const risk=d*(entry-s.sl)+(s.extra_cost||0),baseRisk=d*(s.entry-s.sl)+(s.extra_cost||0);
  const reward1=d*(s.tp1-entry)-(s.extra_cost||0),reward2=d*(s.tp2-entry)-(s.extra_cost||0);
  const ratios=risk>0?[reward1/risk,reward2/risk]:null;
- if(!(baseRisk>0)||!ratios||Math.abs(entry-s.entry)>TRACK_RULES.maxEntryDriftR*baseRisk+1e-8||ratios[0]<1.5-1e-9||ratios[1]<2.5-1e-9)return {state:'PRICE_MOVED',reason:'LIVE ENTRY MOVED TOO FAR OR ORIGINAL TARGETS NO LONGER MEET MINIMUM REWARD/RISK.',ratios};
+ if(!(baseRisk>0)||!ratios||Math.abs(entry-s.entry)>TRACK_RULES.maxEntryDriftR*baseRisk+1e-8||ratios[0]<1.25-1e-9||ratios[1]<1.75-1e-9)return {state:'PRICE_MOVED',reason:'LIVE ENTRY MOVED TOO FAR OR ORIGINAL TARGETS NO LONGER MEET MINIMUM REWARD/RISK.',ratios};
  return {state:'ACTIVE',reason:'ORIGINAL ENTRY AND TARGETS REMAIN VALID.',ratios};
 }
 
@@ -53,22 +53,23 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  function paintStats(){
    const metrics=el('performance-metrics'),s=fresh()?data.stats:null;metrics.hidden=!s;
    if(!s){text('performance-status',error||'LOADING TRACKED RESULTS...');return;}
-   text('performance-status',`V12 BASELINE ${time(data.meta?.baseline)} · ${s.completed} COMPLETED SAMPLED OUTCOMES · ${s.unknown} UNVERIFIED EXCLUDED FROM RATES.`);
+   text('performance-status',`${s.completed} COMPLETED · ${s.unknown} UNVERIFIED`);
    text('perf-total',s.total.toLocaleString('en-US'));text('perf-active',s.active.toLocaleString('en-US'));text('perf-tp1',percent(s.tp1,s.completed));text('perf-tp2',percent(s.tp2,s.completed));text('perf-sl',percent(s.slBefore,s.completed));text('perf-unknown',s.unknown.toLocaleString('en-US'));
-   text('perf-asset',s.assetBest?`${s.assetBest.name==='XAUUSD'?'GOLD':'BTC'} · ${percent(s.assetBest.tp1,s.assetBest.completed)}`:'NOT ENOUGH DATA / TIE');text('perf-tf',s.tfBest?`${tfLabel[s.tfBest.name]||s.tfBest.name} · ${percent(s.tfBest.tp1,s.tfBest.completed)}`:'NOT ENOUGH DATA / TIE');
+   const ranking=(r,label)=>!r?'NO RESULTS YET':r.tie?'TIE':`${label(r.name)} · ${percent(r.tp1,r.completed)} (N=${r.completed})`;
+   text('perf-asset',ranking(s.assetBest,x=>x==='XAUUSD'?'GOLD':'BTC'));text('perf-tf',ranking(s.tfBest,x=>tfLabel[x]||x));
  }
  function paint(){paintHealth();if(el('performance-panel').open)paintStats();window.dispatchEvent(new Event('obs-dashboard'));}
  async function refresh({signalId=null,forceStats=false}={}){
    if(!window.obsCloud.configured()){data=null;received=statsAt=0;error='PAIR CLOUD ALERTS TO VIEW SCANNER RESULTS.';paint();return null;}
    if(inflight){await inflight;if(!signalId&&(!forceStats||fresh()&&data.stats))return fresh()?data:null;}
-   const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>300000),id=++generation;
+   const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>=55000),id=++generation;
    const task=(async()=>{try{
      const next=await window.obsCloud.dashboard({stats:wantStats,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
-     if(next.pilot!=='V12'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V12 CLOUD UPDATE REQUIRED.');
+     if(next.pilot!=='V13'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V13 CLOUD UPDATE REQUIRED.');
      if(id!==generation)return null;
      if(!next.stats&&data?.stats)next.stats=data.stats;if(wantStats&&next.stats)statsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
-   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. VERIFY V12 CLOUD DEPLOYMENT OR CONNECTIVITY.';paint();}return null;}})();
+   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. VERIFY V13 CLOUD DEPLOYMENT OR CONNECTIVITY.';paint();}return null;}})();
    inflight=task;try{return await task;}finally{if(inflight===task)inflight=null;}
  }
  window.obsDashboard=Object.freeze({refresh,record,fresh,history:()=>fresh()?data.history:[],error:()=>error,signal:()=>fresh()?data.signal:null});
