@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v13.1';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=13.1','./app.js','./app.js?v=13.1','./extras.js','./extras.js?v=13.1','./intelligence.js','./intelligence.js?v=13.1','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v14.0-onyx2';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=14.0-onyx2','./auto.js','./auto.js?v=14.0-onyx2','./app.js','./app.js?v=13.1','./extras.js','./extras.js?v=13.1','./intelligence.js','./intelligence.js?v=13.1','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -34,13 +34,13 @@ self.addEventListener('fetch',event=>{
 
 // Native Web Push; no trading or polling in the service worker.
 self.addEventListener('push',event=>event.waitUntil((async()=>{
-  let m; try {m=event.data.json();} catch {m={title:'GOLD & BTC SIGNALS',body:'OPEN THE APP TO CHECK ALERTS.'};}
+  let m; try {m=event.data.json();} catch {m={title:'ONYX AI TRADER',body:'OPEN THE APP TO CHECK ALERTS.'};}
   if(!m||typeof m!=='object') return;
   const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt,signalId:m.signalId,outcomeAlert:m.outcomeAlert===true};
   if(m.expiresAt && Date.now()>m.expiresAt) {
-    return self.registration.showNotification('GOLD & BTC SIGNALS',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg',data});
+    return self.registration.showNotification('ONYX AI TRADER',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg',data});
   }
-  await self.registration.showNotification(String(m.title||'GOLD & BTC SIGNALS').slice(0,120),{body:String(m.body||'OPEN THE APP').slice(0,800),tag:String(m.tag||'obs-alert').slice(0,150),icon:'./icon.svg',data});
+  await self.registration.showNotification(String(m.title||'ONYX AI TRADER').slice(0,120),{body:String(m.body||'OPEN THE APP').slice(0,800),tag:String(m.tag||'obs-alert').slice(0,150),icon:'./icon.svg',data});
 })()));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
