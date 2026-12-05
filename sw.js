@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v11.3';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=11.3','./app.js','./app.js?v=11.3','./extras.js','./extras.js?v=11.3','./manifest.webmanifest','./icon.svg'];
+const CACHE=PREFIX+'v12';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=12','./app.js','./app.js?v=12','./extras.js','./extras.js?v=12','./intelligence.js','./intelligence.js?v=12','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -36,7 +36,7 @@ self.addEventListener('fetch',event=>{
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   let m; try {m=event.data.json();} catch {m={title:'GOLD & BTC SIGNALS',body:'OPEN THE APP TO CHECK ALERTS.'};}
   if(!m||typeof m!=='object') return;
-  const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt};
+  const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt,signalId:m.signalId};
   if(m.expiresAt && Date.now()>m.expiresAt) {
     return self.registration.showNotification('GOLD & BTC SIGNALS',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./icon.svg',data});
   }
@@ -52,6 +52,7 @@ self.addEventListener('notificationclick',event=>{
       // V11 already includes the asset, timeframe, direction and candle in its alert tag.
       const match=/^obs-(XAUUSD|BTCUSD)-(5m|15m|30m|1h)-(BUY|SELL)-(\d{1,16})$/.exec(event.notification.tag||'');
       if(match&&match[1]===d.asset&&match[2]===d.tf){url.searchParams.set('action',match[3]);url.searchParams.set('candle',match[4]);}
+      if(typeof d.signalId==='string'&&/^(XAUUSD|BTCUSD)\|(5m|15m|30m|1h)\|\d{1,16}\|(BUY|SELL)$/.test(d.signalId)&&d.signalId.startsWith(d.asset+'|'+d.tf+'|'))url.searchParams.set('sid',d.signalId);
       if(Number.isSafeInteger(d.expiresAt)&&d.expiresAt>0)url.searchParams.set('expires',String(d.expiresAt));
     }
   }

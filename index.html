@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080a0d"><meta name="description" content="GOLD AND BITCOIN TECHNICAL SIGNAL ASSISTANT">
-  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=11.3">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css?v=12">
   <title>GOLD &amp; BTC SIGNALS</title>
 </head>
 <body>
   <main class="app-shell">
-    <header class="topbar"><div class="brand-mark">◆</div><div><p class="eyebrow">TECHNICAL SIGNAL ASSISTANT</p><h1>GOLD &amp; BTC SIGNALS</h1></div><div class="header-status"><div class="market-session"><span id="session-name">--</span><span id="connection" class="live-dot" data-state="connecting" role="status" aria-label="CONNECTING" title="CONNECTING"></span></div><button id="alerts-open" class="bell-button" aria-label="Notification settings" title="NOTIFICATIONS"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button></div></header>
+    <header class="topbar"><div class="brand-mark">◆</div><div><p class="eyebrow">TECHNICAL SIGNAL ASSISTANT</p><h1>GOLD &amp; BTC SIGNALS</h1></div><div class="header-status"><div class="market-session"><span id="session-name">--</span><button type="button" id="connection" class="live-dot" data-state="connecting" aria-label="CONNECTING; OPEN CLOUD HEALTH" title="CONNECTING; CLOUD HEALTH" aria-haspopup="dialog"></button></div><button id="alerts-open" class="bell-button" aria-label="Notification settings" title="NOTIFICATIONS"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button></div></header>
     <section class="toolbar panel">
       <label>ASSET<select id="asset"><option value="XAUUSD">GOLD · XAUUSD</option><option value="BTCUSD">BITCOIN · BTCUSD</option></select></label>
       <div class="scan-status"><span>AUTOMATIC SCANNER</span><strong id="scan-status" role="status">SCANNING 4 TF</strong></div>
     </section>
     <section class="signal-card panel">
-      <div class="signal-head"><div><p class="eyebrow" id="signal-heading">CURRENT SIGNAL</p><h2 id="signal">WAIT</h2></div><div class="score-wrap"><strong id="score">--%</strong><span id="score-label">CONFLUENCE SCORE*</span></div></div>
+      <div class="signal-head"><div><p class="eyebrow" id="signal-heading">CURRENT SIGNAL</p><h2 id="signal">WAIT</h2><span id="signal-validity" class="validity-tag" hidden></span></div><div class="score-wrap"><strong id="score">--%</strong><span id="score-label">CONFLUENCE SCORE*</span></div></div>
       <p id="status" class="muted">AUTOMATIC MARKET ANALYSIS.</p>
       <div class="price-line"><span>MARKET PRICE</span><strong id="price">--</strong></div><p id="price-state" class="muted">WAITING FOR QUOTE</p>
       <div class="levels"><div><span>ENTRY</span><b id="entry">--</b></div><div><span>STOP LOSS</span><b id="sl">--</b></div><div><span>TAKE PROFIT 1</span><b id="tp1">--</b></div><div><span>TAKE PROFIT 2</span><b id="tp2">--</b></div></div>
@@ -40,9 +40,25 @@
         <div class="news-row" role="listitem" hidden><strong id="news-event-3"></strong><span id="news-minutes-3" class="news-countdown"></span></div>
       </div>
     </section>
-    <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button">CLEAR</button></div><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
-    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V11.3 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED. ESTIMATED RATIOS INCLUDE THE FEED SPREAD. DEFAULT: NO EXTRA COMMISSION OR SWAP ASSUMED. VERIFY ACTUAL BROKER PRICES, COSTS AND SLIPPAGE.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
+    <section class="panel"><div class="section-title"><h3>RECENT SIGNAL HISTORY</h3><button id="clear-history" class="text-button" title="Clear device-only history, not cloud results">CLEAR LOCAL</button></div><p id="history-source" class="muted">LOCAL HISTORY · NOT YET TRACKED</p><div id="history" class="history"><p class="muted">NO SAVED SIGNALS YET.</p></div></section>
+    <details id="performance-panel" class="panel performance-panel">
+      <summary>PERFORMANCE INTELLIGENCE</summary>
+      <p id="performance-status" class="muted" role="status">OPEN TO LOAD CLOUD RESULTS.</p>
+      <dl id="performance-metrics" class="performance-metrics" hidden>
+        <div><dt>QUALIFIED SIGNALS</dt><dd id="perf-total">--</dd></div>
+        <div><dt>IN PROGRESS</dt><dd id="perf-active">--</dd></div>
+        <div><dt>TP1 HIT RATE</dt><dd id="perf-tp1">--</dd></div>
+        <div><dt>TP2 HIT RATE</dt><dd id="perf-tp2">--</dd></div>
+        <div><dt>SL BEFORE TP1</dt><dd id="perf-sl">--</dd></div>
+        <div><dt>UNVERIFIED</dt><dd id="perf-unknown">--</dd></div>
+        <div><dt>BEST ASSET*</dt><dd id="perf-asset">--</dd></div>
+        <div><dt>BEST TIMEFRAME*</dt><dd id="perf-tf">--</dd></div>
+      </dl>
+      <p id="performance-note" class="muted">*BY SAMPLED TP1 HIT RATE, AT LEAST 10 COMPLETED SIGNALS PER COMPARED GROUP. HYPOTHETICAL FEED OUTCOMES, NOT BROKER FILLS OR WIN PROBABILITIES.</p>
+    </details>
+    <footer><p>*THE SCORE IS A TECHNICAL CONFLUENCE SCORE, NOT A WIN PROBABILITY OR GUARANTEE.</p><p>V12 | DATA: BIQUOTE EXTERNAL FEED. PRICES MAY DIFFER FROM YOUR BROKER. EMA 200 REQUIRES 200 CLOSED CANDLES. STRUCTURE AND REWARD FILTERS ARE NOT BACKTESTED. ESTIMATED RATIOS INCLUDE THE FEED SPREAD. DEFAULT: NO EXTRA COMMISSION OR SWAP ASSUMED. VERIFY ACTUAL BROKER PRICES, COSTS AND SLIPPAGE.</p><p>ANALYSIS ONLY · MANUAL TRADE EXECUTION · NOT FINANCIAL ADVICE</p></footer>
   </main>
-  <dialog id="alerts-dialog" aria-labelledby="alerts-title"><form method="dialog" class="alerts-close"><button aria-label="Close notifications">&#10005;</button></form><h3 id="alerts-title">SMART ALERTS</h3><p class="muted">TEST NOTIFICATIONS ON THIS DEVICE. CLOUD ALERTS REQUIRE YOUR PRIVATE WORKER.</p><button id="alerts-local" class="refresh" type="button">TEST DEVICE NOTIFICATION</button><hr><label for="alerts-url">CLOUD WORKER URL</label><input id="alerts-url" type="url" placeholder="https://...workers.dev" autocomplete="off" spellcheck="false"><label for="alerts-key">PRIVATE PAIRING CODE</label><input id="alerts-key" type="password" autocomplete="off" spellcheck="false"><div class="alerts-actions"><button id="alerts-enable" class="refresh" type="button">ENABLE CLOUD ALERTS</button><button id="alerts-test" class="text-button" type="button">TEST CLOUD PUSH</button><button id="alerts-disable" class="text-button" type="button">DISABLE</button></div><p id="alerts-status" class="muted" role="status" aria-live="polite">NOTIFICATIONS ARE OFF UNTIL YOU OPT IN.</p><p class="muted">PILOT: NEW QUALIFIED BUY / SELL SIGNALS ONLY. NO ORDERS ARE PLACED.</p></dialog>
-  <script src="extras.js?v=11.3"></script><script src="app.js?v=11.3"></script>
+  <dialog id="alerts-dialog" aria-labelledby="alerts-title"><form method="dialog" class="alerts-close"><button aria-label="Close notifications">&#10005;</button></form><h3 id="alerts-title">SMART ALERTS</h3><p class="muted">TEST NOTIFICATIONS ON THIS DEVICE. CLOUD ALERTS REQUIRE YOUR PRIVATE WORKER.</p><button id="alerts-local" class="refresh" type="button">TEST DEVICE NOTIFICATION</button><hr><label for="alerts-url">CLOUD WORKER URL</label><input id="alerts-url" type="url" placeholder="https://...workers.dev" autocomplete="off" spellcheck="false"><label for="alerts-key">PRIVATE PAIRING CODE</label><input id="alerts-key" type="password" autocomplete="off" spellcheck="false"><div class="alerts-actions"><button id="alerts-enable" class="refresh" type="button">ENABLE CLOUD ALERTS</button><button id="alerts-test" class="text-button" type="button">TEST CLOUD PUSH</button><button id="alerts-disable" class="text-button" type="button">DISABLE</button></div><p id="alerts-status" class="muted" role="status" aria-live="polite">NOTIFICATIONS ARE OFF UNTIL YOU OPT IN.</p><p class="muted">CLOUD ALERTS: NEW QUALIFIED BUY / SELL SIGNALS AND HIGH-IMPACT NEWS APPROX. 15 MIN BEFORE RELEASE. NO ORDERS ARE PLACED.</p></dialog>
+  <dialog id="health-dialog" aria-labelledby="health-title"><form method="dialog" class="alerts-close"><button aria-label="Close cloud health">&#10005;</button></form><h3 id="health-title">CLOUD HEALTH</h3><p id="cloud-health-status" class="muted" role="status">CHECKING CLOUD...</p><div id="cloud-health-rows"></div><p id="cloud-news-health" class="muted"></p><p id="cloud-push-health" class="muted"></p><p class="muted">THE HEADER DOT REPRESENTS THE SELECTED ASSET'S QUOTE. CLOUD STATUS IS SEPARATE.</p><button id="health-refresh" class="text-button" type="button">REFRESH STATUS</button></dialog>
+  <script src="extras.js?v=12"></script><script src="intelligence.js?v=12"></script><script src="app.js?v=12"></script>
 </body></html>

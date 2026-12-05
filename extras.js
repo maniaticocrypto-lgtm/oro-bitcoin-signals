@@ -3,7 +3,7 @@
 function setConnection(state) {
   const dot=document.getElementById('connection');
   const labels={connecting:'CONNECTING',fresh:'FRESH MARKET QUOTE',stale:'STALE OR UNVERIFIED QUOTE',error:'QUOTE UNAVAILABLE',closed:'MARKET CLOSED'};
-  dot.dataset.state=state; dot.title=labels[state]; dot.setAttribute('aria-label',labels[state]);
+  dot.dataset.state=state; dot.title=labels[state]+' · CLOUD HEALTH'; dot.setAttribute('aria-label',labels[state]+'; OPEN CLOUD HEALTH');
 }
 (function(){
   const el=id=>document.getElementById(id);
@@ -50,6 +50,7 @@ function setConnection(state) {
       setText(row.name,event?event.name:'');
       setText(row.count,event?`${Math.ceil((event.time-now)/60000).toLocaleString('en-US')} MIN`:'');
       row.name.parentElement.hidden=!event;
+      row.count.classList.toggle('news-imminent',!!event&&event.time-now<=900000);
     });
     // Rotate immediately from cached upcoming events and refresh once on expiry.
     if(expired&&!calendarLoading)loadNews();
@@ -61,6 +62,7 @@ function setConnection(state) {
     catch{calendarError=true;}
     finally{clearTimeout(timer);paintNews();calendarLoading=false;}
   }
+  window.obsNewsContext=()=>{const now=Date.now(),fresh=lastSuccess>0&&now-lastSuccess<=180000;return {fresh,imminent:fresh?events.filter(x=>x.time>now&&x.time-now<=900000):[]};};
   loadNews();setInterval(loadNews,60000);setInterval(paintNews,1000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshSession();paintNews();loadNews();}});
 
@@ -81,11 +83,13 @@ function setConnection(state) {
       if(!res.ok)throw Error(String(data.error||`WORKER HTTP ${res.status}`));return data;
     }finally{clearTimeout(t);}
   }
+  // Reuse the existing device credential without exposing it in URLs or logs.
+  window.obsCloud=Object.freeze({configured:()=>!!saved(),notificationsEnabled:()=>!!saved()&&supported()&&Notification.permission==='granted',dashboard:async args=>{const c=saved();if(!c)throw Error('CLOUD ALERTS NOT PAIRED.');return rpc(c.url,'/dashboard',args,c.token);}});
   async function permission(){if(!supported())throw Error('USE HTTPS AND A SUPPORTED BROWSER. ON IPHONE, ADD THE APP TO HOME SCREEN FIRST.');if(await Notification.requestPermission()!=='granted')throw Error('NOTIFICATION PERMISSION NOT GRANTED. CHECK DEVICE SETTINGS.');}
   async function ready(){const r=await navigator.serviceWorker.getRegistration('./');if(!r)throw Error('SERVICE WORKER NOT READY. REOPEN THE APP ON HTTPS.');return r.active?r:await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('SERVICE WORKER NOT READY. REOPEN THE APP.')),10000))]);}
   async function updateBell(){const c=saved();el('alerts-open').dataset.enabled=String(!!c&&supported()&&Notification.permission==='granted');}
   let busy=false;
-  function run(id,fn){el(id).addEventListener('click',async()=>{if(busy)return;busy=true;const buttons=['alerts-local','alerts-enable','alerts-test','alerts-disable'];buttons.forEach(x=>el(x).disabled=true);try{await fn();}catch(e){message(e?.message||'NOTIFICATION REQUEST FAILED.');}finally{busy=false;buttons.forEach(x=>el(x).disabled=false);updateBell();}});}
+  function run(id,fn){el(id).addEventListener('click',async()=>{if(busy)return;busy=true;const buttons=['alerts-local','alerts-enable','alerts-test','alerts-disable'];buttons.forEach(x=>el(x).disabled=true);try{await fn();}catch(e){message(e?.message||'NOTIFICATION REQUEST FAILED.');}finally{busy=false;buttons.forEach(x=>el(x).disabled=false);updateBell();window.dispatchEvent(new Event('obs-cloud-settings'));}});}
   el('alerts-open').addEventListener('click',()=>{const c=saved();if(c)el('alerts-url').value=c.url;message(c?'CLOUD DEVICE REGISTERED. TEST CLOUD PUSH TO CONFIRM DELIVERY.':'NOTIFICATIONS ARE OFF UNTIL YOU OPT IN.');if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');});
   run('alerts-local',async()=>{await permission();const r=await ready();await r.showNotification('GOLD & BTC SIGNALS',{body:'DEVICE NOTIFICATION TEST — NO TRADE SIGNAL.',icon:'./icon.svg',tag:'obs-local-test'});message('DEVICE TEST REQUESTED. THIS DOES NOT TEST BACKGROUND CLOUD DELIVERY.');});
   run('alerts-enable',async()=>{
