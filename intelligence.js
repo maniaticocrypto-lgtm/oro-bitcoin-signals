@@ -72,14 +72,14 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
      if(id!==generation)return null;
      if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;}if(wantStats&&next.stats)statsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
-   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V14.1 CLOUD DEPLOYMENT.';paint();}return null;}})();
+   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V14.1.2 CLOUD DEPLOYMENT.';paint();}return null;}})();
    inflight=task;try{return await task;}finally{if(inflight===task)inflight=null;}
  }
  function cloudHealthy(){return fresh()&&Number.isFinite(data.meta?.last_tick)&&data.serverTime+Math.max(0,Date.now()-received)-data.meta.last_tick<=180000;}
  function actionable(asset,q,preferred){
    if(!cloudHealthy())return null;const now=Date.now();
    const pool=[...data.active];if(preferred?.sid&&data.signal?.id===preferred.sid&&!pool.some(s=>s.id===preferred.sid))pool.push(data.signal);
-   return pool.filter(s=>s.asset===asset&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=90&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.score-a.score||b.rr1-a.rr1||b.rr2-a.rr2||b.created-a.created)[0]||null;
+   return pool.filter(s=>s.asset===asset&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.score-a.score||b.rr1-a.rr1||b.rr2-a.rr2||b.created-a.created)[0]||null;
  }
  window.obsDashboard=Object.freeze({refresh,record,fresh,cloudHealthy,actionable,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});
  el('connection').addEventListener('click',()=>{const d=el('health-dialog');if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');paintHealth();refresh();});
@@ -90,5 +90,5 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  for(const event of ['obs-cloud-settings','obs-owner-access'])window.addEventListener(event,()=>{generation++;inflight=null;data=null;received=statsAt=0;refresh();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
  window.addEventListener('online',()=>refresh());
- setInterval(()=>{if(!document.hidden)refresh();},60000);refresh();
+ setInterval(()=>{if(!document.hidden)refresh();},15000);refresh();
 })();

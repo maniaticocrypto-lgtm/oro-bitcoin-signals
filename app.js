@@ -72,9 +72,47 @@ function applyIntradayFilters(asset,tf,setup,q,av,context,costRules=COST_RULES) 
 }
 
 const SCAN_TFS=Object.freeze([...ENTRY_TFS,...CONTEXT_TFS]);
-const POLL_MS=30000, BOUNDARY_DELAY=5000;
+const POLL_MS=5000, BOUNDARY_DELAY=5000;
 let requestId=0, activeRequest=null, expiryTimer=null, scanTimer=null, preferredAlert=null;
 const candleCache=new Map(), lastDisplayed=new Map(), previousMarketState=new Map();
+const streamTicks=new Map(), restQuotes=new Map(), restCheckedAt=new Map(), streamInvalid=new Set();
+let streamSocket=null,streamRetry=null,streamPing=null,streamHandshake=null,streamDelay=2000,streamLastPaint=0,visibleOfficial=null;
+const signalVisible=()=>!document.hidden&&!$('view-signals').hidden;
+function liveQuote(asset,base){
+ const now=Date.now(),tick=streamTicks.get(asset),rest=base||restQuotes.get(asset);
+ if(!rest?.fresh||rest.state!=='open'||now-(restCheckedAt.get(asset)||0)>30000||now>=rest.validUntil||!tick||now-tick.time>10000||tick.time>now+2000||tick.time<rest.time)return null;
+ return {...tick,fresh:true,state:'open',age:Math.max(0,now-tick.time),validUntil:Math.min(now+10000,rest.validUntil),stream:true};
+}
+function preferLive(asset,base){return liveQuote(asset,base)||base;}
+function stopStream(){clearTimeout(streamRetry);clearTimeout(streamHandshake);clearInterval(streamPing);streamRetry=streamHandshake=streamPing=null;const ws=streamSocket;streamSocket=null;streamTicks.clear();if(ws)try{ws.close();}catch{}}
+function retryStream(){if(!signalVisible()||streamRetry)return;streamRetry=setTimeout(()=>{streamRetry=null;startStream();},streamDelay);streamDelay=Math.min(30000,streamDelay*2);}
+function startStream(){if(!signalVisible()||streamSocket||streamRetry||typeof WebSocket!=='function')return;
+ let ws;try{ws=new WebSocket('wss://biquote.io/hubs/tick');}catch{retryStream();return;}streamSocket=ws;
+ const send=o=>{if(ws===streamSocket&&ws.readyState===1)ws.send(JSON.stringify(o)+'\u001e');};let handshake=false;
+ streamHandshake=setTimeout(()=>{if(streamSocket===ws)ws.close();},10000);
+ ws.onopen=()=>send({protocol:'json',version:1});
+ ws.onmessage=event=>{if(streamSocket!==ws||typeof event.data!=='string')return;
+  for(const part of event.data.split('\u001e')){if(!part)continue;let m;try{m=JSON.parse(part);}catch{continue;}
+   if(!handshake){if(m.error){ws.close();return;}handshake=true;clearTimeout(streamHandshake);streamHandshake=null;send({type:1,invocationId:'onyx-sub',target:'Subscribe',arguments:[['XAUUSD','BTCUSD']]});streamPing=setInterval(()=>send({type:6}),15000);continue;}
+   if(m.type===7||(m.type===3&&m.invocationId==='onyx-sub'&&m.error)){ws.close();return;}
+   if(m.type!==1||String(m.target).toLowerCase()!=='receivetick')continue;
+   const t=m.arguments?.[0],asset=String(t?.symbol||'').toUpperCase(),bid=Number(t?.bid),ask=Number(t?.ask),time=Date.parse(t?.timestamp||'');
+   if(!isAsset(asset)||!positive(bid)||!positive(ask)||ask<bid||!Number.isFinite(time)||Date.now()-time>10000||time>Date.now()+2000||time<(streamTicks.get(asset)?.time||0))continue;
+   streamDelay=2000;streamTicks.set(asset,{price:(bid+ask)/2,bid,ask,time});
+   if(!signalVisible()||$('asset').value!==asset||Date.now()-streamLastPaint<250)continue;
+   const q=liveQuote(asset);if(!q)continue;streamLastPaint=Date.now();renderQuote(q);
+   // Quote display is live; orders and official signals remain cloud-authoritative.
+   // A tick outside the original entry window hides actionable levels immediately.
+   const r=visibleOfficial;if(r?.asset===asset){const v=intel.entryValidity(r,q,Date.now());if(v.state!=='ACTIVE'){
+     if(['INVALIDATED','TARGET_REACHED'].includes(v.state)){streamInvalid.add(r.id);if(streamInvalid.size>100)streamInvalid.delete(streamInvalid.values().next().value);}
+     visibleOfficial=null;setSignal('WAIT');clearLevels();setValidity(v.state);text('status','LIVE ENTRY NO LONGER QUALIFIES.');text('explanation',v.reason+' OFFICIAL OUTCOME REMAINS IN CLOUD HISTORY.');
+   }}
+  }
+ };
+ ws.onerror=()=>{try{ws.close();}catch{}};
+ ws.onclose=()=>{if(streamSocket!==ws)return;stopStream();if(signalVisible()){const q=restQuotes.get($('asset').value);if(q&&Date.now()<q.validUntil)renderQuote(q);else text('price-state','LIVE STREAM RECONNECTING · WAITING FOR QUOTE');}retryStream();};
+}
+function syncStream(){if(signalVisible())startStream();else stopStream();}
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '--';
 const num = n => (n === null || n === undefined || n === '' || typeof n === 'boolean') ? NaN : Number(n);
 const positive = n => Number.isFinite(n) && n > 0;
@@ -150,7 +188,8 @@ function macdValues(values) {
   const line=values.map((_,i)=>fast[i]===null || slow[i]===null ? null : fast[i]-slow[i]).filter(x=>x!==null);
   return {macd:line.at(-1)??null,signal:ema(line,9)};
 }
-function analyze(c) {
+function minAgreement(tf){return tf==='5m'||tf==='15m'?80:90;}
+function analyze(c,tf=null) {
   if (c.length<60) throw Error(`ONLY ${c.length} CLOSED CANDLES; 60 REQUIRED`);
   const closes=c.map(x=>x.close), e20=ema(closes,20), e50=ema(closes,50), e200=ema(closes,200);
   const rv=rsi(closes), av=atr(c), {macd,signal}=macdValues(closes), last=c.at(-1);
@@ -173,9 +212,12 @@ function analyze(c) {
   const candle=last.close>last.open?'BULLISH CANDLE':last.close<last.open?'BEARISH CANDLE':'NEUTRAL CANDLE';
   const total=bull+bear+neutral;
   const score=Math.round(100*Math.max(bull,bear)/total);
-  const strong=score>=90&&Math.abs(bull-bear)>=4&&total>=5&&positive(av);
+  const threshold=minAgreement(tf),fast=threshold===80,d=bull>bear?1:-1;
+  const trendOK=d*(last.close-e20)>0&&d*(e20-e50)>0;
+  const momentumOK=d*(macd-signal)>0||(d===1?rv>=52&&rv<=70:rv>=30&&rv<=48);
+  const strong=total>=5&&positive(av)&&score>=threshold&&(fast?Math.max(bull,bear)>=4&&total-Math.max(bull,bear)<=1&&trendOK&&momentumOK:Math.abs(bull-bear)>=4);
   const bias=strong?(bull>bear?'BUY':'SELL'):'WAIT';
-  return {score,bias,bull,bear,neutral,total,rv,av,e20,e50,e200,macd,signal,candle,why,strong};
+  return {score,bias,bull,bear,neutral,total,rv,av,e20,e50,e200,macd,signal,candle,why,strong,threshold,trendOK,momentumOK};
 }
 
 // Pivots and zones are derived exclusively from the selected timeframe's closed mid-price candles.
@@ -284,7 +326,7 @@ function clearContext(detail='AWAITING CLOSED CANDLES.') {
   text('coverage','NO ANALYSIS YET.'); text('updated','NOT UPDATED');
 }
 function resetView() {
-  setConnection('connecting');setValidity();
+  visibleOfficial=null;setConnection('connecting');setValidity();
   text('signal-heading','CURRENT SIGNAL');
   text('scan-status','SCANNING 4 TF');
   clearTimeout(expiryTimer); expiryTimer=null;
@@ -292,7 +334,7 @@ function resetView() {
   text('status','FETCHING MARKET DATA AND CALCULATING INDICATORS...'); setContextState('WAITING FOR DATA'); text('explanation','ANALYZING THE MARKET...'); clearContext();
 }
 function quoteLabel(q) {
-  return `${q.fresh?'RECENT MID QUOTE':q.state==='closed'?'MARKET CLOSED / LAST MID QUOTE':'STALE OR UNVERIFIED MID QUOTE'} | BIQUOTE | ${stamp(q.time)}`;
+  return `${q.fresh?(q.stream?'LIVE MID QUOTE':'RECENT MID QUOTE'):q.state==='closed'?'MARKET CLOSED / LAST MID QUOTE':'STALE OR UNVERIFIED MID QUOTE'} | BIQUOTE | ${stamp(q.time)}`;
 }
 function renderQuote(q) { text('price',fmt(q.price)); text('price-state',quoteLabel(q)); setConnection(q.fresh?'fresh':q.state==='closed'?'closed':'stale'); }
 function relation(a,b) {return a>b?'ABOVE':a<b?'BELOW':'AT';}
@@ -323,7 +365,7 @@ function describeVolatility(a,c) {
   return {value:ratio<0.8?'LOW':ratio>1.25?'HIGH':'NORMAL',detail:`${ratio.toFixed(2)}X RECENT ATR% BASELINE.`,tone:ratio>1.25?'wait':''};
 }
 function renderAnalysis(a,c,tf) {
-  text('score',`${a.score}%`); text('score-label',`${a.total} FACTORS AVAILABLE*`);
+  text('score',`${a.score}%`); text('score-label',`${a.total} FACTORS · ${a.threshold}% MIN*`);
   const last=c.at(-1), trend=Math.sign(a.e20-a.e50);
   const sideways=Math.abs(a.e20-a.e50)<=a.av*0.25;
   const trendDetail=`${sideways?'EMA 20/50 CLOSE TOGETHER.':`EMA 20 ${relation(a.e20,a.e50)} EMA 50.`} CLOSE ${relation(last.close,a.e20)} EMA 20${a.e200===null?'.':`; ${relation(last.close,a.e200)} EMA 200.`}`;
@@ -343,7 +385,7 @@ function renderAnalysis(a,c,tf) {
 // Evaluate independently using the unchanged V8 math, on each timeframe's own candles.
 function evaluateFrame(tf,c,q,now=Date.now(),asset,context) {
   if(!ENTRY_TFS.includes(tf)||c.length<60)return null;
-  const last=c.at(-1),a=analyze(c),age=now-(last.time+INTERVALS[tf]);
+  const last=c.at(-1),a=analyze(c,tf),age=now-(last.time+INTERVALS[tf]);
   const block=!q?'QUOTE UNAVAILABLE':!q.fresh||now>=q.validUntil?(q.state==='closed'?'MARKET CLOSED':'QUOTE STALE OR UNVERIFIED'):age<0||age>INTERVALS[tf]*2?'LATEST CLOSED CANDLE IS TOO OLD':null;
   const reference=block?last.close:positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
   const baseSetup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,findStructureLevels(c,reference,a.av)):null;
@@ -448,7 +490,7 @@ function scheduleExpiry(q,r){
   },Math.max(0,deadline-Date.now())+25);
 }
 function paintScan(asset,q,frames,preferred,context){
-  clearTimeout(expiryTimer);expiryTimer=null;
+  visibleOfficial=null;clearTimeout(expiryTimer);expiryTimer=null;
   // Notification opens the alerted timeframe first, not an unrelated higher-ranked setup.
   // Its prices are always recalculated from fresh data; no notification prices are reused.
   const r=preferred?frames.find(frame=>frame.tf===preferred.tf)??null:chooseFrame(frames),count=frames.filter(x=>!x.block).length;
@@ -475,7 +517,7 @@ function paintScan(asset,q,frames,preferred,context){
   }else if(block){text('status',`${block}. HISTORICAL ANALYSIS ONLY.`);text('explanation',`WAIT: ${block}. ${TF_LABELS[tf]} CONTEXT BELOW IS HISTORICAL ONLY. NO ACTIVE ENTRY, STOP OR TARGETS.`);}
   else if(action==='WAIT'){
     text('status',r.validity&&r.validity!=='ACTIVE'?`${r.validity.replaceAll('_',' ')}. NO ACTIVE ENTRY.`:!context?.ready?'HIGHER-TIMEFRAME CONTEXT UNAVAILABLE. AUTOMATIC RETRY.':count===4?'NO QUALIFIED SIGNAL ACROSS 4 TIMEFRAMES.':'NO QUALIFIED SIGNAL IN AVAILABLE TIMEFRAMES. SCAN INCOMPLETE.');
-    text('explanation',setup?`WAIT: ${TF_LABELS[tf]} ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`:a.score<90?`WAIT: ${TF_LABELS[tf]} FACTORS DO NOT MEET THE 90% AGREEMENT RULE. NO TRADE SIGNAL.`:`WAIT: ${TF_LABELS[tf]} DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO TRADE SIGNAL.`);
+    text('explanation',setup?`WAIT: ${TF_LABELS[tf]} ${a.bias} BIAS WITH ${a.score}% CONFLUENCE. ${setup.reason}`:a.score<a.threshold?`WAIT: ${TF_LABELS[tf]} FACTORS DO NOT MEET THE ${a.threshold}% AGREEMENT RULE. NO TRADE SIGNAL.`:`WAIT: ${TF_LABELS[tf]} DOES NOT MEET ALL REQUIRED VOTE AND VOLATILITY CONDITIONS. NO TRADE SIGNAL.`);
     if(count===4&&context?.ready)lastDisplayed.delete(asset);
   }else{
     for(const [key,value] of Object.entries(setup.levels))text(key,fmt(value));
@@ -491,10 +533,10 @@ function paintScan(asset,q,frames,preferred,context){
 // The cloud owns every official signal. Local candles are context only; no new local history.
 function paintOfficial(asset,q,frames,preferred,context){
  const r=window.obsDashboard.actionable(asset,q,preferred);
- if(!r)return false;
- const frame=frames.find(x=>x.tf===r.tf);clearTimeout(expiryTimer);expiryTimer=null;
+ if(!r||streamInvalid.has(r.id))return false;
+ visibleOfficial=r;const frame=frames.find(x=>x.tf===r.tf);clearTimeout(expiryTimer);expiryTimer=null;
  if(frame)renderAnalysis(frame.a,frame.c,frame.tf);else clearContext('LOCAL INDICATOR CONTEXT UNAVAILABLE. CLOUD SIGNAL VERIFIED.');
- renderQuote(q);text('scan-status',`${frames.filter(x=>!x.block).length}/4 TF CHECKED`);text('signal-heading',`CURRENT SIGNAL · ${TF_LABELS[r.tf]}`);setSignal(r.action);setValidity('ACTIVE');setContextState('CLOUD TRACKED','');text('score',`${r.score}%`);text('score-label','CLOUD CONFLUENCE*');
+ renderQuote(q);text('scan-status',`${frames.filter(x=>!x.block).length}/4 TF CHECKED`);text('signal-heading',`CURRENT SIGNAL · ${TF_LABELS[r.tf]}`);setSignal(r.action);setValidity('ACTIVE');setContextState('CLOUD TRACKED','');text('score',`${r.score}%`);text('score-label',`CLOUD · ${minAgreement(r.tf)}% MIN*`);
  for(const k of ['entry','sl','tp1','tp2'])text(k,fmt(r[k]));
  const v=intel.entryValidity(r,q,Date.now());text('status','OFFICIAL CLOUD SIGNAL · ORIGINAL LEVELS LOCKED. VERIFY BROKER PRICE.');
  text('explanation',`${r.action}: ${r.score}% CLOUD CONFLUENCE. ${TF_LABELS[r.tf]} STRUCTURAL STOP AND TWO TARGETS. ORIGINAL RR: TP1 1:${r.rr1.toFixed(2)} / TP2 1:${r.rr2.toFixed(2)}. ${v.ratios?'LIVE FEED RR: 1:'+v.ratios[0].toFixed(2)+' / 1:'+v.ratios[1].toFixed(2)+'. ':''}TRACKED IN CLOUD HISTORY. LOCAL INDICATORS BELOW ARE CURRENT CONTEXT, NOT A SECOND SIGNAL.`+advisoryWarnings({...frame,action:r.action},frames,context));
@@ -502,19 +544,19 @@ function paintOfficial(asset,q,frames,preferred,context){
 }
 async function scanSelected(reset=false){
   const asset=$('asset').value;
-  if(!['XAUUSD','BTCUSD'].includes(asset)||document.hidden)return;
+  if(!['XAUUSD','BTCUSD'].includes(asset)||!signalVisible())return;
   if(activeRequest&&!reset)return;
   clearTimeout(scanTimer);scanTimer=null;
   const id=++requestId;
   if(activeRequest)activeRequest.abort();
   const controller=new AbortController();activeRequest=controller;
-  const current=()=>id===requestId&&!controller.signal.aborted&&!document.hidden;
+  const current=()=>id===requestId&&!controller.signal.aborted&&signalVisible();
   if(reset)resetView();
   try{
     const launchPreference=preferredAlert;
     const alertRecord=launchPreference?.sid?window.obsDashboard.refresh({signalId:launchPreference.sid}):Promise.resolve(null);
     // Fetch the quote once. Candle requests use bounded concurrency and reuse closed bars.
-    const quote=getJson(`/${asset}?allowStale=true`,controller.signal).then(raw=>{const q=parseQuote(raw,asset);if(reset&&current())renderQuote(q);return q;}).catch(()=>null);
+    const quote=getJson(`/${asset}?allowStale=true`,controller.signal).then(raw=>{const q=parseQuote(raw,asset);if(current()){restQuotes.set(asset,q);restCheckedAt.set(asset,Date.now());if(reset)renderQuote(preferLive(asset,q));}return q;}).catch(()=>null);
     const results=[];
     for(let i=0;i<SCAN_TFS.length;i+=3){
       const batch=SCAN_TFS.slice(i,i+3);
@@ -522,7 +564,7 @@ async function scanSelected(reset=false){
       if(!current())return;
       for(let j=0;j<batch.length;j++)if(settled[j].status==='fulfilled')results.push([batch[j],settled[j].value]);
     }
-    const q=await quote;if(!current())return;
+    const rawQuote=await quote;if(!current())return;const q=rawQuote?preferLive(asset,rawQuote):null;
     const now=Date.now();if(q&&now>=q.validUntil)q.fresh=false;
     if(q){if(previousMarketState.get(asset)==='closed'&&q.fresh){for(const tf of SCAN_TFS)candleCache.delete(asset+'|'+tf);}previousMarketState.set(asset,q.state);}
     const context=higherContext(new Map(results),q,now);
@@ -538,7 +580,7 @@ async function scanSelected(reset=false){
     if(!window.obsDashboard.cloudHealthy()){text('status','LOCAL ANALYSIS ONLY · CLOUD UNAVAILABLE OR SCANNER OVERDUE.');text('explanation','WAIT: NO VERIFIED CLOUD SIGNAL. INDICATORS BELOW ARE LOCAL MARKET CONTEXT ONLY. NO OFFICIAL ENTRY OR TARGETS.');}
     else if(localCandidate&&!preference){text('status','LOCAL ANALYSIS ONLY · NO ACTIVE CLOUD SIGNAL.');text('explanation','WAIT: LOCAL FACTORS MAY AGREE, BUT NO CURRENT CLOUD TRACKING RECORD PASSES ENTRY VALIDATION.');}
   }catch(e){if(current()){resetView();setConnection('error');text('status','SCAN ERROR. AUTOMATIC RETRY.');text('explanation','WAIT: NO VERIFIED SIGNAL.');}}
-  finally{if(id===requestId){activeRequest=null;if(!document.hidden)scanTimer=setTimeout(()=>scanSelected(),POLL_MS);}}
+  finally{if(id===requestId){activeRequest=null;if(signalVisible())scanTimer=setTimeout(()=>scanSelected(),previousMarketState.get(asset)==='closed'?30000:POLL_MS);}}
 }
 function readHistory() {
   try { const h=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]'); return Array.isArray(h)?h:[]; } catch {return [];}
@@ -621,8 +663,10 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){++requestId;activeRequest?.abort();activeRequest=null;clearTimeout(scanTimer);clearTimeout(expiryTimer);scanTimer=expiryTimer=null;}
   else scanSelected(true);
 });
-window.addEventListener('online',()=>scanSelected(true));
-renderHistory();scanSelected(true);
+window.addEventListener('online',()=>{syncStream();scanSelected(true);});
+function tabVisibility(){syncStream();if(!signalVisible()){++requestId;activeRequest?.abort();activeRequest=null;clearTimeout(scanTimer);clearTimeout(expiryTimer);scanTimer=expiryTimer=null;visibleOfficial=null;}else if(!activeRequest)scanSelected(true);}
+window.addEventListener('onyx-view-change',tabVisibility);document.addEventListener('visibilitychange',syncStream);window.addEventListener('pagehide',stopStream);
+renderHistory();syncStream();scanSelected(true);
 if('serviceWorker' in navigator) {
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{}));
 }

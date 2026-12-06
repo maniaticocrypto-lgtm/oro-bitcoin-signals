@@ -116,3 +116,20 @@
 
 /* Setup capacity is a validation display, not a second set of inputs. */
 .mt5-risk-grid #auto-setup-limit{font-size:9px;line-height:1.35;margin-top:6px;color:#a9aeb7;text-transform:none}.mt5-risk-grid #auto-setup-limit.sell,.mt5-risk-grid #auto-setups.sell{color:#ff9d90}.mt5-fixed strong{overflow-wrap:anywhere}
+
+/* V14.1.2: application labels are controls, not selectable article text.
+   Keep text entry, key paste, selection and accessibility in editable fields. */
+html,body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable="true"],[contenteditable="true"] *{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}
+.journal-panel>summary{font-size:12px;letter-spacing:.08em;font-weight:800;cursor:pointer;min-height:32px}
+.journal-tools,.journal-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;flex-wrap:wrap}
+.journal-tools select{background:#0a0e13;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:11px;min-width:0;max-width:100%;min-height:40px}
+.journal-tools button,.journal-footer button{min-height:40px;padding:5px 0}
+.journal-entry{display:block;border:1px solid var(--line);border-radius:10px;background:#0a0e13;padding:10px;margin:7px 0;overflow-wrap:anywhere}
+.journal-entry summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;font-size:11px;letter-spacing:0;cursor:pointer;min-height:34px}
+.journal-entry summary::-webkit-details-marker{display:none}.journal-entry summary:after{content:none!important}
+.journal-entry summary strong{color:var(--gold)}.journal-entry summary small{display:block;color:var(--muted);font-size:9px;margin-top:4px}
+.journal-entry p{color:var(--muted);font-size:10px;line-height:1.55;overflow-wrap:anywhere}
+.journal-entry .tag{flex-shrink:0}.journal-entry .tag.sell{border-color:#96504c}.journal-entry .tag.buy{border-color:#276a4b}
+.journal-footer [hidden]{display:none!important}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.journal-panel>summary{display:flex;justify-content:space-between;align-items:center;list-style:none}.journal-panel>summary::-webkit-details-marker{display:none}.journal-panel>summary:after{content:'+';color:var(--gold);font-size:17px}.journal-panel[open]>summary:after{content:'−'}

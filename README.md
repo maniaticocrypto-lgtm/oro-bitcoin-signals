@@ -1,6 +1,5 @@
-ONYX AI TRADER V14.1 website. Upload only this folder's contents to the existing
-GitHub Pages repository. Do not upload credentials or the EA/cloud folders.
-Same manifest ID, launcher branding, device authorization and notification keys.
-Official cloud signal records only; local context is not an actionable signal.
-
-Revision 2: MaxSetups validation labels and explicit 1-2 total setup limit.
+ONYX AI TRADER V14.1.2 website. Upload only the contents of this directory to
+existing GitHub Pages repository. Same manifest ID, launcher, authorization
+storage and notification preferences. Cloud remains the sole official signal
+source. Live price stream with REST fallback; faster dashboard polling;
+account-scoped display-only history clearing; noneditable text selection blocked.
