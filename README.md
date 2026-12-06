@@ -1,3 +1,6 @@
-# ONYX AI TRADER V14.0
+ONYX AI TRADER V14.1 website. Upload only this folder's contents to the existing
+GitHub Pages repository. Do not upload credentials or the EA/cloud folders.
+Same manifest ID, launcher branding, device authorization and notification keys.
+Official cloud signal records only; local context is not an actionable signal.
 
-Upload ONLY this site's contents into the existing GitHub Pages repository, after the V14 cloud upgrade. Retain existing app storage, device pairing and alert preferences. The V13.1 signal calculations, history and tracking are retained. Signals Only and Full Auto + Signals, with an independent automatic market dropdown. The Auto Trader, Positions, History and Settings tabs require separate private owner authorization for the execution gateway. DEMO/REAL mode and broker details come from MT5. The account journal records execution attempts, not realized performance. The terminal must remain running for execution. No remote closing, break-even, or actual execution push notifications in this build. See package START-HERE.txt for deployment and safety limitations. Never upload credentials or private cloud files.
+Revision 2: MaxSetups validation labels and explicit 1-2 total setup limit.

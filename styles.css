@@ -109,3 +109,10 @@
 .auto-power[data-state=syncing]{color:#f4d27e;border-color:#d2ab54;background:radial-gradient(circle at center,#352910,#151109 72%);box-shadow:0 0 0 4px #85612266,0 0 0 7px #5c461c44,inset 0 0 16px #c79c3433}
 .auto-power[data-state=locked],.auto-power[data-state=unknown],.auto-power[data-state=offline]{color:#a9b3c0;border-color:#58616d;background:radial-gradient(circle at center,#242830,#101216 72%);box-shadow:0 0 0 4px #50555d55,0 0 0 7px #383c4344,inset 0 0 16px #51576222}
 .auto-power[data-state=syncing] strong,.auto-power[data-state=offline] strong{font-size:clamp(10px,3vw,14px);letter-spacing:.015em}
+
+/* V14.1 execution diagnostics remain readable without enlarging the cards. */
+#auto-scan-time{font-size:.66rem;text-align:center;margin:.6rem 0 0;overflow-wrap:anywhere;}
+#auto-events .auto-row,#auto-history .auto-row{overflow-wrap:anywhere;}
+
+/* Setup capacity is a validation display, not a second set of inputs. */
+.mt5-risk-grid #auto-setup-limit{font-size:9px;line-height:1.35;margin-top:6px;color:#a9aeb7;text-transform:none}.mt5-risk-grid #auto-setup-limit.sell,.mt5-risk-grid #auto-setups.sell{color:#ff9d90}.mt5-fixed strong{overflow-wrap:anywhere}

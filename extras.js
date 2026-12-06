@@ -84,7 +84,7 @@ function setConnection(state) {
     }finally{clearTimeout(t);}
   }
   // Reuse the existing device credential without exposing it in URLs or logs.
-  window.obsCloud=Object.freeze({configured:()=>!!saved(),notificationsEnabled:()=>!!saved()&&supported()&&Notification.permission==='granted',dashboard:async args=>{const c=saved();if(!c)throw Error('CLOUD ALERTS NOT PAIRED.');return rpc(c.url,'/dashboard',args,c.token);}});
+  window.obsCloud=Object.freeze({configured:()=>!!window.obsOwnerRead?.configured()||!!saved(),notificationsEnabled:()=>!!saved()&&supported()&&Notification.permission==='granted',dashboard:async args=>{if(window.obsOwnerRead?.configured()){try{return await window.obsOwnerRead.dashboard(args);}catch(e){if(e.status!==401||!saved())throw e;}}const c=saved();if(!c)throw Error('UNLOCK OWNER ACCESS TO READ CLOUD SIGNALS.');return rpc(c.url,'/dashboard',args,c.token);}});
   async function permission(){if(!supported())throw Error('USE HTTPS AND A SUPPORTED BROWSER. ON IPHONE, ADD THE APP TO HOME SCREEN FIRST.');if(await Notification.requestPermission()!=='granted')throw Error('NOTIFICATION PERMISSION NOT GRANTED. CHECK DEVICE SETTINGS.');}
   async function ready(){const r=await navigator.serviceWorker.getRegistration('./');if(!r)throw Error('SERVICE WORKER NOT READY. REOPEN THE APP ON HTTPS.');return r.active?r:await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('SERVICE WORKER NOT READY. REOPEN THE APP.')),10000))]);}
   async function updateBell(){const c=saved();el('alerts-open').dataset.enabled=String(!!c&&supported()&&Notification.permission==='granted');}

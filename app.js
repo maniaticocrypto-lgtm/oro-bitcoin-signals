@@ -488,6 +488,18 @@ function paintScan(asset,q,frames,preferred,context){
   const warnings=advisoryWarnings(r,frames,context);if(warnings)text('explanation',$('explanation').textContent+warnings);
   scheduleExpiry(q,r);
 }
+// The cloud owns every official signal. Local candles are context only; no new local history.
+function paintOfficial(asset,q,frames,preferred,context){
+ const r=window.obsDashboard.actionable(asset,q,preferred);
+ if(!r)return false;
+ const frame=frames.find(x=>x.tf===r.tf);clearTimeout(expiryTimer);expiryTimer=null;
+ if(frame)renderAnalysis(frame.a,frame.c,frame.tf);else clearContext('LOCAL INDICATOR CONTEXT UNAVAILABLE. CLOUD SIGNAL VERIFIED.');
+ renderQuote(q);text('scan-status',`${frames.filter(x=>!x.block).length}/4 TF CHECKED`);text('signal-heading',`CURRENT SIGNAL · ${TF_LABELS[r.tf]}`);setSignal(r.action);setValidity('ACTIVE');setContextState('CLOUD TRACKED','');text('score',`${r.score}%`);text('score-label','CLOUD CONFLUENCE*');
+ for(const k of ['entry','sl','tp1','tp2'])text(k,fmt(r[k]));
+ const v=intel.entryValidity(r,q,Date.now());text('status','OFFICIAL CLOUD SIGNAL · ORIGINAL LEVELS LOCKED. VERIFY BROKER PRICE.');
+ text('explanation',`${r.action}: ${r.score}% CLOUD CONFLUENCE. ${TF_LABELS[r.tf]} STRUCTURAL STOP AND TWO TARGETS. ORIGINAL RR: TP1 1:${r.rr1.toFixed(2)} / TP2 1:${r.rr2.toFixed(2)}. ${v.ratios?'LIVE FEED RR: 1:'+v.ratios[0].toFixed(2)+' / 1:'+v.ratios[1].toFixed(2)+'. ':''}TRACKED IN CLOUD HISTORY. LOCAL INDICATORS BELOW ARE CURRENT CONTEXT, NOT A SECOND SIGNAL.`+advisoryWarnings({...frame,action:r.action},frames,context));
+ scheduleExpiry(q,{expiresAt:r.entry_expires,validity:'ACTIVE'});return true;
+}
 async function scanSelected(reset=false){
   const asset=$('asset').value;
   if(!['XAUUSD','BTCUSD'].includes(asset)||document.hidden)return;
@@ -518,8 +530,13 @@ async function scanSelected(reset=false){
     const response=await alertRecord;if(!current())return;
     const preference=preferredAlert;preferredAlert=null;
     if(preference?.sid)preference.cloudRecord=response?.signal?.id===preference.sid?response.signal:null;
-    protectFrames(asset,q,frames,context,preference);
+    if(paintOfficial(asset,q,frames,preference,context))return;
+    // Never promote a locally generated setup into official history or execution.
+    const localCandidate=frames.some(x=>!x.block&&x.action!=='WAIT');
+    for(const f of frames)if(f.action!=='WAIT'){f.action='WAIT';f.setup={...f.setup,action:'WAIT',levels:null,reason:'LOCAL ANALYSIS ONLY. NO CONFIRMED ACTIVE CLOUD RECORD.'};}
     paintScan(asset,q,frames,preference,context);
+    if(!window.obsDashboard.cloudHealthy()){text('status','LOCAL ANALYSIS ONLY · CLOUD UNAVAILABLE OR SCANNER OVERDUE.');text('explanation','WAIT: NO VERIFIED CLOUD SIGNAL. INDICATORS BELOW ARE LOCAL MARKET CONTEXT ONLY. NO OFFICIAL ENTRY OR TARGETS.');}
+    else if(localCandidate&&!preference){text('status','LOCAL ANALYSIS ONLY · NO ACTIVE CLOUD SIGNAL.');text('explanation','WAIT: LOCAL FACTORS MAY AGREE, BUT NO CURRENT CLOUD TRACKING RECORD PASSES ENTRY VALIDATION.');}
   }catch(e){if(current()){resetView();setConnection('error');text('status','SCAN ERROR. AUTOMATIC RETRY.');text('explanation','WAIT: NO VERIFIED SIGNAL.');}}
   finally{if(id===requestId){activeRequest=null;if(!document.hidden)scanTimer=setTimeout(()=>scanSelected(),POLL_MS);}}
 }
@@ -546,14 +563,15 @@ function renderHistory() {
   const fresh=window.obsDashboard.fresh(),cloud=fresh?window.obsDashboard.history():[];
   const root=$('history');root.replaceChildren();
   $('history-source').hidden=fresh;text('history-source',fresh?'':'CLOUD HISTORY UNAVAILABLE.');
-  $('clear-history').disabled=window.obsCloud.configured()&&!fresh;
+  $('clear-history').disabled=!fresh;
   const known=new Set(cloud.map(x=>x.id)),hidden=new Set(historyView.hidden);
-  const all=[...cloud.map(x=>({...x,cloud:true,price:x.entry,time:stamp(x.created)})),...local.filter(x=>!known.has(historyId(x)))];
+  const all=cloud.map(x=>({...x,cloud:true,price:x.entry,time:stamp(x.created)}));
+  const legacy=local.filter(x=>!known.has(historyId(x))&&!hidden.has(historyId(x))&&x.candle>historyView.localCutoff);
   const visible=all.filter(x=>isTracking(x)||(!hidden.has(historyId(x))&&(x.cloud?(x.finished||x.created)>historyView.cutoff:x.candle>historyView.localCutoff)));
   const active=visible.filter(isTracking).sort((a,b)=>b.created-a.created);
   const recent=visible.filter(x=>!isTracking(x)).sort((a,b)=>(b.finished||b.created||b.candle)-(a.finished||a.created||a.candle)).slice(0,10);
   const rows=[...active,...recent];
-  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='NO SAVED SIGNALS YET.';root.append(p);return;}
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent=fresh?'NO OFFICIAL CLOUD SIGNALS TO DISPLAY.':'CLOUD RECORDS UNAVAILABLE.';root.append(p);}
   const labels={IN_PROGRESS:'IN PROGRESS',TP1_HIT:'TP1 HIT · TRACKING',TP2_HIT:'TP2 HIT',SL_HIT:'SL HIT',TP1_THEN_SL:'TP1 THEN SL',IN_PROGRESS_GAP:'TRACKING · DATA GAP',TP1_HIT_GAP:'TP1 OBSERVED · DATA GAP',TP1_ONLY:'UNVERIFIED',EXPIRED:'UNVERIFIED',UNVERIFIED:'UNVERIFIED'};
   for(const x of rows){
     const id=historyId(x),div=document.createElement('details');div.className='history-item';div.open=expandedHistory.has(id);
@@ -565,17 +583,18 @@ function renderHistory() {
     const state=x.cloud?x.outcome:'LOCAL';outcome.className='history-outcome';outcome.dataset.state=state;outcome.textContent=x.cloud?(overdue&&['IN_PROGRESS','TP1_HIT'].includes(state)?'TRACKING · SAMPLES OVERDUE':labels[state]||'UNVERIFIED'):'NOT TRACKED';if(x.cloud)outcome.title=x.reason||'';
     right.append(strong,document.createElement('br'),fmt(x.price),outcome);summary.append(left,right);div.append(summary);
     const grid=document.createElement('dl');grid.className='history-detail-grid';
-    for(const [label,value] of [['ENTRY',x.entry??x.price],['STOP LOSS',x.sl],['TAKE PROFIT 1',x.tp1],['TAKE PROFIT 2',x.tp2],['TP1 R:R',positive(x.rr1)?'1:'+x.rr1.toFixed(2):'—'],['TP2 R:R',positive(x.rr2)?'1:'+x.rr2.toFixed(2):'—'],['SIGNAL DURATION',duration(x)],['OUTCOME',outcome.textContent]]){const cell=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=typeof value==='number'&&positive(value)?fmt(value):typeof value==='string'?value:'—';cell.append(dt,dd);grid.append(cell);}
-    div.append(grid);
+    for(const [label,value] of [['ENTRY',x.entry??x.price],['STOP LOSS',x.sl],['TAKE PROFIT 1',x.tp1],['TAKE PROFIT 2',x.tp2],['TP1 R:R',positive(x.rr1)?'1:'+x.rr1.toFixed(2):'—'],['TP2 R:R',positive(x.rr2)?'1:'+x.rr2.toFixed(2):'—'],['SIGNAL DURATION',duration(x)],['OUTCOME',outcome.textContent],['TP1 OBSERVED',x.tp1_at?stamp(x.tp1_at):'—'],['FINAL OBSERVATION',x.finished?stamp(x.finished):'—']]){const cell=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=typeof value==='number'&&positive(value)?fmt(value):typeof value==='string'?value:'—';cell.append(dt,dd);grid.append(cell);}
+    div.append(grid);if(x.reason){const note=document.createElement('p');note.className='muted';note.textContent=x.reason;div.append(note);}
     if(!isTracking(x)){const hide=document.createElement('button');hide.type='button';hide.className='text-button history-hide';hide.textContent='HIDE SIGNAL';hide.addEventListener('click',()=>{if(!intel.validId(id))return;historyView.hidden=[...new Set([...historyView.hidden,id])];expandedHistory.delete(id);writeHistoryView();renderHistory();});div.append(hide);}
     root.append(div);
   }
+  if(legacy.length){const archive=document.createElement('details');archive.className='history-item';const title=document.createElement('summary');title.textContent=`LEGACY LOCAL ANALYSIS (${legacy.length}) · NOT COUNTED`;archive.append(title);for(const x of legacy){const row=document.createElement('p');row.className='muted';row.textContent=`${x.asset} ${TF_LABELS[x.tf]} ${x.action} · ${x.time||''} · ${fmt(x.price)} · NOT TRACKED`;archive.append(row);}root.append(archive);}
 }
-window.addEventListener('obs-dashboard',renderHistory);
+window.addEventListener('obs-dashboard',()=>{renderHistory();if(!activeRequest&&!document.hidden)scanSelected();});
 $('history-panel').open=historyView.open;
 $('history-panel').addEventListener('toggle',()=>{historyView.open=$('history-panel').open;writeHistoryView();});
 $('clear-history').addEventListener('click',()=>{
-  const fresh=window.obsDashboard.fresh();if(window.obsCloud.configured()&&!fresh)return;
+  const fresh=window.obsDashboard.fresh();if(!fresh)return;
   if(fresh)historyView.cutoff=Math.max(historyView.cutoff,window.obsDashboard.serverTime());
   historyView.localCutoff=Date.now();expandedHistory.clear();writeHistoryView();renderHistory();
 });
