@@ -19,7 +19,9 @@ function entryValidity(s,q,now){
  const risk=d*(entry-s.sl)+(s.extra_cost||0),baseRisk=d*(s.entry-s.sl)+(s.extra_cost||0);
  const reward1=d*(s.tp1-entry)-(s.extra_cost||0),reward2=d*(s.tp2-entry)-(s.extra_cost||0);
  const ratios=risk>0?[reward1/risk,reward2/risk]:null;
- if(!(baseRisk>0)||!ratios||Math.abs(entry-s.entry)>TRACK_RULES.maxEntryDriftR*baseRisk+1e-8||ratios[0]<1.25-1e-9||ratios[1]<1.75-1e-9)return {state:'PRICE_MOVED',reason:'LIVE ENTRY MOVED TOO FAR OR ORIGINAL TARGETS NO LONGER MEET MINIMUM REWARD/RISK.',ratios};
+ // Positive drift worsens the executable entry, negative drift improves it.
+ const adverseDrift=d*(entry-s.entry);
+ if(!(baseRisk>0)||!ratios||adverseDrift>TRACK_RULES.maxEntryDriftR*baseRisk+1e-8||ratios[0]<1.25-1e-9||ratios[1]<1.75-1e-9)return {state:'PRICE_MOVED',reason:'LIVE ENTRY MOVED TOO FAR IN THE ADVERSE DIRECTION OR ORIGINAL TARGETS NO LONGER MEET MINIMUM REWARD/RISK.',ratios};
  return {state:'ACTIVE',reason:'ORIGINAL ENTRY AND TARGETS REMAIN VALID.',ratios};
 }
 
