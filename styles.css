@@ -133,3 +133,14 @@ input,textarea,[contenteditable="true"],[contenteditable="true"] *{-webkit-user-
 .journal-entry .tag{flex-shrink:0}.journal-entry .tag.sell{border-color:#96504c}.journal-entry .tag.buy{border-color:#276a4b}
 .journal-footer [hidden]{display:none!important}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .journal-panel>summary{display:flex;justify-content:space-between;align-items:center;list-style:none}.journal-panel>summary::-webkit-details-marker{display:none}.journal-panel>summary:after{content:'+';color:var(--gold);font-size:17px}.journal-panel[open]>summary:after{content:'−'}
+
+/* V15 strategy detail uses the existing compact black/gold cards. */
+.strategy-performance{margin-top:1rem;border-top:1px solid rgba(223,187,102,.16);padding-top:.7rem}
+.strategy-performance>summary{font-size:.82rem;color:#e8c678;cursor:pointer;list-style:none;font-weight:700;letter-spacing:.06em;display:flex;align-items:center;justify-content:space-between;min-height:36px}
+.strategy-performance>summary::after{content:'+'}.strategy-performance[open]>summary::after{content:'-'}
+.strategy-results{display:grid;gap:.5rem;margin:.6rem 0}
+.strategy-row{background:#0c1015;border:1px solid rgba(223,187,102,.14);border-radius:12px;padding:.75rem;display:grid;gap:.35rem;min-width:0;overflow-wrap:anywhere}
+.strategy-row strong{color:#e8c678;font-size:.82rem}.strategy-row small{font-size:.69rem;line-height:1.45;color:#a5a9b1}
+#auto-strategy-policy{font-size:.67rem;letter-spacing:.035em;color:#d6b56b;text-align:center;margin:.35rem 0}
+
+.performance-panel .strategy-performance>summary::after{content:'+'}.performance-panel .strategy-performance[open]>summary::after{content:'-'}

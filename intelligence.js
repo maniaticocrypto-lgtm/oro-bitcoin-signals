@@ -55,11 +55,17 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  }
  function paintStats(){
    const metrics=el('performance-metrics'),s=fresh()?(assetFilter==='ALL'?data.stats:data.statsByAsset?.[assetFilter]):null;metrics.hidden=!s;
-   if(!s){text('performance-status',error||'LOADING TRACKED RESULTS...');return;}
+   if(!s){text('performance-status',error||'LOADING TRACKED RESULTS...');text('strategy-results','AWAITING VERIFIED CLOUD RESULTS.');return;}
    text('performance-status',`${s.completed} COMPLETED · ${s.unknown} UNVERIFIED`);
    text('perf-total',s.total.toLocaleString('en-US'));text('perf-active',s.active.toLocaleString('en-US'));text('perf-tp1',percent(s.tp1,s.completed));text('perf-tp2',percent(s.tp2,s.completed));text('perf-sl',percent(s.slBefore,s.completed));text('perf-unknown',s.unknown.toLocaleString('en-US'));
    const ranking=(r,label)=>!r?'NO RESULTS YET':r.tie?'TIE':`${label(r.name)} · ${percent(r.tp1,r.completed)} (N=${r.completed})`;
    text('perf-asset',ranking(s.assetBest,x=>x==='XAUUSD'?'GOLD':'BTC'));text('perf-tf',ranking(s.tfBest,x=>tfLabel[x]||x));
+   const root=el('strategy-results');root.replaceChildren();
+   const rows=data.strategyStats?.[assetFilter]||[];
+   for(const x of rows){const row=document.createElement('div'),name=document.createElement('strong'),counts=document.createElement('small'),hits=document.createElement('small');row.className='strategy-row';name.textContent=x.strategy;counts.textContent=`${x.total} ISSUED · ${x.completed} COMPLETE · ${x.active} ACTIVE · ${x.unknown} UNVERIFIED`;hits.textContent=`TP1 ${percent(x.tp1,x.completed)} · TP2 ${percent(x.tp2,x.completed)} · SL BEFORE TP1 ${percent(x.slBefore,x.completed)}`;const model=document.createElement('small');model.textContent=`MODEL EXPECTANCY ${Number.isFinite(x.expectancyR)?x.expectancyR.toFixed(2)+'R':'--'} · PF ${Number.isFinite(x.profitFactor)?x.profitFactor.toFixed(2):'--'} · N=${x.modelN||0}`;
+     const frames=document.createElement('small');frames.textContent=(x.frames||[]).map(f=>`${tfLabel[f.tf]}: ${f.completed}/${f.total} COMPLETE`).join(' · ');
+     row.append(name,counts,hits,model,frames);root.append(row);}
+   if(!rows.length)root.textContent='STRATEGY RESULTS UNAVAILABLE.';
  }
  function paint(){paintHealth();if(el('performance-panel').open)paintStats();window.dispatchEvent(new Event('obs-dashboard'));}
  async function refresh({signalId=null,forceStats=false}={}){
@@ -68,20 +74,21 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>=55000),id=++generation;
    const task=(async()=>{try{
      const next=await window.obsCloud.dashboard({stats:wantStats,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
-     if(next.pilot!=='V13.1'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V13.1 CLOUD UPDATE REQUIRED.');
+     if(next.pilot!=='V13.1'||next.release!=='15.0'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V15 CLOUD UPDATE REQUIRED.');
      if(id!==generation)return null;
-     if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;}if(wantStats&&next.stats)statsAt=Date.now();
+     if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;}if(wantStats&&next.stats)statsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
-   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V14.1.2 CLOUD DEPLOYMENT.';paint();}return null;}})();
+   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V15 CLOUD DEPLOYMENT.';paint();}return null;}})();
    inflight=task;try{return await task;}finally{if(inflight===task)inflight=null;}
  }
  function cloudHealthy(){return fresh()&&Number.isFinite(data.meta?.last_tick)&&data.serverTime+Math.max(0,Date.now()-received)-data.meta.last_tick<=180000;}
+ function diagnostics(asset){if(!cloudHealthy())return '';const row=(data.health||[]).filter(h=>h.combo?.startsWith(asset+'|')).sort((a,b)=>b.checked-a.checked)[0];return row?`${tfLabel[row.combo.split('|')[1]]||''} · ${row.detail||row.status}`:'';}
  function actionable(asset,q,preferred){
    if(!cloudHealthy())return null;const now=Date.now();
    const pool=[...data.active];if(preferred?.sid&&data.signal?.id===preferred.sid&&!pool.some(s=>s.id===preferred.sid))pool.push(data.signal);
-   return pool.filter(s=>s.asset===asset&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.score-a.score||b.rr1-a.rr1||b.rr2-a.rr2||b.created-a.created)[0]||null;
+   return pool.filter(s=>s.asset===asset&&s.strategy_policy==='multi-six-demo-v1'&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.created-a.created||b.score-a.score||a.id.localeCompare(b.id))[0]||null;
  }
- window.obsDashboard=Object.freeze({refresh,record,fresh,cloudHealthy,actionable,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});
+ window.obsDashboard=Object.freeze({refresh,record,fresh,cloudHealthy,actionable,diagnostics,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});
  el('connection').addEventListener('click',()=>{const d=el('health-dialog');if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');paintHealth();refresh();});
  el('health-refresh').addEventListener('click',()=>refresh());
  const filters=[...el('performance-filter').querySelectorAll('button')];const paintFilter=()=>filters.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.asset===assetFilter)));paintFilter();
