@@ -32,7 +32,7 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
 (function(){
  const el=id=>document.getElementById(id),text=(id,value)=>{el(id).textContent=value;};
  const tfLabel={'5m':'M5','15m':'M15','30m':'M30','1h':'H1'},period={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000};
- let data=null,received=0,error='',inflight=null,statsAt=0,generation=0,assetFilter='ALL';
+ let data=null,received=0,error='',inflight=null,statsAt=0,generation=0,assetFilter='ALL',policyFilter='current';
  try{const saved=localStorage.getItem('obs-performance-filter-v131');if(['ALL','XAUUSD','BTCUSD'].includes(saved))assetFilter=saved;}catch{}
  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'NEVER';
  const fresh=()=>!!data&&Date.now()-received<150000&&!error&&window.obsCloud.configured();
@@ -54,14 +54,14 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    text('cloud-push-health',`${window.obsCloud.notificationsEnabled()?'DEVICE PAIRED · NOTIFICATION PERMISSION ON':'DEVICE NOT READY FOR PUSH'} · LAST SCAN ACCEPTED ${data.monitor?.sent??0} TRADE PUSH REQUEST(S). DELIVERY IS NOT GUARANTEED.`);
  }
  function paintStats(){
-   const metrics=el('performance-metrics'),s=fresh()?(assetFilter==='ALL'?data.stats:data.statsByAsset?.[assetFilter]):null;metrics.hidden=!s;
+   const metrics=el('performance-metrics'),s=fresh()?(policyFilter==='current'?data.qualityStats?.[assetFilter]:assetFilter==='ALL'?data.stats:data.statsByAsset?.[assetFilter]):null;metrics.hidden=!s;
    if(!s){text('performance-status',error||'LOADING TRACKED RESULTS...');text('strategy-results','AWAITING VERIFIED CLOUD RESULTS.');return;}
    text('performance-status',`${s.completed} COMPLETED · ${s.unknown} UNVERIFIED`);
    text('perf-total',s.total.toLocaleString('en-US'));text('perf-active',s.active.toLocaleString('en-US'));text('perf-tp1',percent(s.tp1,s.completed));text('perf-tp2',percent(s.tp2,s.completed));text('perf-sl',percent(s.slBefore,s.completed));text('perf-unknown',s.unknown.toLocaleString('en-US'));
    const ranking=(r,label)=>!r?'NO RESULTS YET':r.tie?'TIE':`${label(r.name)} · ${percent(r.tp1,r.completed)} (N=${r.completed})`;
    text('perf-asset',ranking(s.assetBest,x=>x==='XAUUSD'?'GOLD':'BTC'));text('perf-tf',ranking(s.tfBest,x=>tfLabel[x]||x));
    const root=el('strategy-results');root.replaceChildren();
-   const rows=data.strategyStats?.[assetFilter]||[];
+   const rows=(policyFilter==='current'?data.qualityStats?.[assetFilter]?.strategies:data.strategyStats?.[assetFilter])||[];
    for(const x of rows){const row=document.createElement('div'),name=document.createElement('strong'),counts=document.createElement('small'),hits=document.createElement('small');row.className='strategy-row';name.textContent=x.strategy;counts.textContent=`${x.total} ISSUED · ${x.completed} COMPLETE · ${x.active} ACTIVE · ${x.unknown} UNVERIFIED`;hits.textContent=`TP1 ${percent(x.tp1,x.completed)} · TP2 ${percent(x.tp2,x.completed)} · SL BEFORE TP1 ${percent(x.slBefore,x.completed)}`;const model=document.createElement('small');model.textContent=`MODEL EXPECTANCY ${Number.isFinite(x.expectancyR)?x.expectancyR.toFixed(2)+'R':'--'} · PF ${Number.isFinite(x.profitFactor)?x.profitFactor.toFixed(2):'--'} · N=${x.modelN||0}`;
      const frames=document.createElement('small');frames.textContent=(x.frames||[]).map(f=>`${tfLabel[f.tf]}: ${f.completed}/${f.total} COMPLETE`).join(' · ');
      row.append(name,counts,hits,model,frames);root.append(row);}
@@ -75,9 +75,9 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>=55000),id=++generation;
    const task=(async()=>{try{
      const next=await window.obsCloud.dashboard({stats:wantStats,historyLimit,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
-     if(next.pilot!=='V13.1'||next.release!=='15.2'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V15 CLOUD UPDATE REQUIRED.');
+     if(next.pilot!=='V13.1'||next.release!=='15.3'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V15 CLOUD UPDATE REQUIRED.');
      if(id!==generation)return null;
-     if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;}if(wantStats&&next.stats)statsAt=Date.now();
+     if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;next.qualityStats=data.qualityStats;}if(wantStats&&next.stats)statsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
    }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V15 CLOUD DEPLOYMENT.';paint();}return null;}})();
    inflight=task;try{return await task;}finally{if(inflight===task)inflight=null;}
@@ -95,6 +95,7 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  el('health-refresh').addEventListener('click',()=>refresh());
  const filters=[...el('performance-filter').querySelectorAll('button')];const paintFilter=()=>filters.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.asset===assetFilter)));paintFilter();
  for(const b of filters)b.addEventListener('click',()=>{assetFilter=b.dataset.asset;try{localStorage.setItem('obs-performance-filter-v131',assetFilter);}catch{}paintFilter();paintStats();if(!data?.statsByAsset)refresh({forceStats:true});});
+ el('signal-policy-filter').addEventListener('change',e=>{policyFilter=e.target.value;paintStats();refresh({forceStats:true});});
  el('performance-panel').addEventListener('toggle',()=>{if(el('performance-panel').open){paintStats();refresh({forceStats:true});}});
  for(const event of ['obs-cloud-settings','obs-owner-access'])window.addEventListener(event,()=>{generation++;inflight=null;data=null;received=statsAt=0;refresh();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

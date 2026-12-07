@@ -80,10 +80,10 @@
 .topbar .market-session #session-name{font-size:10px;line-height:1.2;letter-spacing:.02em;white-space:nowrap}
 .auto-market-field{position:relative;margin:4px 0 0}
 .auto-market-field::after{content:'';position:absolute;right:15px;top:50%;width:8px;height:8px;border-right:2px solid var(--gold);border-bottom:2px solid var(--gold);transform:translateY(-70%) rotate(45deg);pointer-events:none}
-#auto-market{appearance:none;-webkit-appearance:none;width:100%;display:block;min-height:44px;padding:12px 37px 12px 13px;font-size:12px;font-weight:800;letter-spacing:.035em;color:var(--text);background:linear-gradient(145deg,#1b1913,#0d0e10);border:1px solid #987633;border-radius:10px;outline-offset:3px}
-#auto-market option{color:var(--text);background:#11151b}
-#auto-market:disabled{opacity:.55;cursor:default}
-#auto-market:focus-visible{outline:2px solid var(--gold)}
+.auto-market-field select{appearance:none;-webkit-appearance:none;width:100%;display:block;min-height:44px;padding:12px 37px 12px 13px;font-size:12px;font-weight:800;letter-spacing:.035em;color:var(--text);background:linear-gradient(145deg,#1b1913,#0d0e10);border:1px solid #987633;border-radius:10px;outline-offset:3px}
+.auto-market-field select option{color:var(--text);background:#11151b}
+.auto-market-field select:disabled{opacity:.55;cursor:default}
+.auto-market-field select:focus-visible{outline:2px solid var(--gold)}
 @media(max-width:480px){.topbar{gap:8px}.topbar h1{font-size:15px;letter-spacing:.045em}.topbar .eyebrow{font-size:8.5px;letter-spacing:.025em}.topbar .header-status{gap:4px}.topbar .market-session #session-name{font-size:9px}.topbar .brand-mark{width:38px;height:38px}.topbar .bell-button{width:30px;height:30px}}
 @media(max-width:360px){.topbar{gap:7px}.topbar .brand-mark{width:34px;height:34px}.topbar h1{font-size:13px;letter-spacing:.035em}.topbar .eyebrow{font-size:8px}.topbar .market-session{gap:5px}.topbar .market-session #session-name{font-size:9px}}
 
@@ -150,3 +150,5 @@ input,textarea,[contenteditable="true"],[contenteditable="true"] *{-webkit-user-
 #reset-panel{margin-top:14px;padding-top:12px;border-top:1px solid rgba(214,173,84,.28)}#reset-panel .refresh{margin:6px 0}#reset-detail,#reset-state{overflow-wrap:anywhere}#signal-history-count{font-size:.72rem}#reset-panel[hidden],#more-signals[hidden],#review-reset[hidden]{display:none!important}
 
 #reset-dialog-error:empty{display:none}
+
+#broker-performance-panel .auto-market-field,#performance-panel .auto-market-field{margin:8px 0} #broker-stat-metrics{margin:10px 0} #broker-stat-metrics>div{min-width:0;overflow-wrap:anywhere} #broker-performance-panel .strategy-performance{margin:12px 0} #broker-performance-panel .refresh{width:100%;margin:10px 0 0}
