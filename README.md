@@ -1,7 +1,6 @@
-ONYX AI TRADER V15.0. Upload only the contents of this directory to the
-existing GitHub repository after cloud migration/deployment. No keys, account
-passwords, or cloud/EA files belong in the public repository. Existing PWA
-identity, icons, notification registration, remembered device and navigation
-preferences are unchanged. Current signal/history identifies the strategy;
-Performance Intelligence includes a collapsible strategy breakdown. Modeled
-feed outcomes are not actual broker returns. REAL auto executes TREND only.
+ONYX AI TRADER V15.2. Upload ALL contents of this site folder ONLY to the existing
+GitHub Pages repository. Keep existing origin, manifest identity, icon and keys.
+Adds REVIEW & RESET HALT with verified eligibility, risk standby and local
+DEMO/REAL trailing status. Recent Signal History defaults to ten with LOAD MORE.
+Stats use all records. Use matching V15.2 EA/cloud. Do not upload EA keys or the
+cloud installation package to GitHub.

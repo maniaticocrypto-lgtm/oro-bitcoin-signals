@@ -610,9 +610,10 @@ function renderHistory() {
   const all=cloud.map(x=>({...x,cloud:true,price:x.entry,time:stamp(x.created)}));
   const legacy=local.filter(x=>!known.has(historyId(x))&&!hidden.has(historyId(x))&&x.candle>historyView.localCutoff);
   const visible=all.filter(x=>isTracking(x)||(!hidden.has(historyId(x))&&(x.cloud?(x.finished||x.created)>historyView.cutoff:x.candle>historyView.localCutoff)));
-  const active=visible.filter(isTracking).sort((a,b)=>b.created-a.created);
-  const recent=visible.filter(x=>!isTracking(x)).sort((a,b)=>(b.finished||b.created||b.candle)-(a.finished||a.created||a.candle)).slice(0,10);
-  const rows=[...active,...recent];
+  // Strict newest-first window, including active signals; tracking is independent of display.
+  const rows=visible.sort((a,b)=>b.created-a.created||historyId(a).localeCompare(historyId(b)));
+  $('more-signals').hidden=!window.obsDashboard.historyHasMore();
+  text('signal-history-count',fresh?`SHOWING ${rows.length} RECENT SIGNAL${rows.length===1?'':'S'} · ${window.obsDashboard.activeCount()} ACTIVE TRACKED${window.obsDashboard.historyLimit()>=500?' · 500 RECORD VIEW LIMIT':''}`:'');
   if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent=fresh?'NO OFFICIAL CLOUD SIGNALS TO DISPLAY.':'CLOUD RECORDS UNAVAILABLE.';root.append(p);}
   const labels={IN_PROGRESS:'IN PROGRESS',TP1_HIT:'TP1 HIT · TRACKING',TP2_HIT:'TP2 HIT',SL_HIT:'SL HIT',TP1_THEN_SL:'TP1 THEN SL',IN_PROGRESS_GAP:'TRACKING · DATA GAP',TP1_HIT_GAP:'TP1 OBSERVED · DATA GAP',TP1_ONLY:'UNVERIFIED',EXPIRED:'UNVERIFIED',UNVERIFIED:'UNVERIFIED'};
   for(const x of rows){
@@ -633,6 +634,7 @@ function renderHistory() {
   if(legacy.length){const archive=document.createElement('details');archive.className='history-item';const title=document.createElement('summary');title.textContent=`LEGACY LOCAL ANALYSIS (${legacy.length}) · NOT COUNTED`;archive.append(title);for(const x of legacy){const row=document.createElement('p');row.className='muted';row.textContent=`${x.asset} ${TF_LABELS[x.tf]} ${x.action} · ${x.time||''} · ${fmt(x.price)} · NOT TRACKED`;archive.append(row);}root.append(archive);}
 }
 window.addEventListener('obs-dashboard',()=>{renderHistory();if(!activeRequest&&!document.hidden)scanSelected();});
+$('more-signals').addEventListener('click',async()=>{const b=$('more-signals');if(b.disabled)return;b.disabled=true;try{await window.obsDashboard.moreHistory();}finally{b.disabled=false;}});
 $('history-panel').open=historyView.open;
 $('history-panel').addEventListener('toggle',()=>{historyView.open=$('history-panel').open;writeHistoryView();});
 $('clear-history').addEventListener('click',()=>{

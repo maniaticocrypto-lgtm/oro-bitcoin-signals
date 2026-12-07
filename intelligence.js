@@ -68,13 +68,14 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    if(!rows.length)root.textContent='STRATEGY RESULTS UNAVAILABLE.';
  }
  function paint(){paintHealth();if(el('performance-panel').open)paintStats();window.dispatchEvent(new Event('obs-dashboard'));}
- async function refresh({signalId=null,forceStats=false}={}){
+ let historyLimit=10;
+ async function refresh({signalId=null,forceStats=false,loadMore=false}={}){
    if(!window.obsCloud.configured()){data=null;received=statsAt=0;error='UNLOCK OWNER ACCESS IN SETTINGS OR PAIR ALERTS TO VIEW CLOUD RESULTS.';paint();return null;}
-   if(inflight){await inflight;if(!signalId&&(!forceStats||fresh()&&data.stats))return fresh()?data:null;}
+   if(inflight){await inflight;if(!loadMore&&!signalId&&(!forceStats||fresh()&&data.stats))return fresh()?data:null;}
    const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>=55000),id=++generation;
    const task=(async()=>{try{
-     const next=await window.obsCloud.dashboard({stats:wantStats,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
-     if(next.pilot!=='V13.1'||next.release!=='15.0'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V15 CLOUD UPDATE REQUIRED.');
+     const next=await window.obsCloud.dashboard({stats:wantStats,historyLimit,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
+     if(next.pilot!=='V13.1'||next.release!=='15.2'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V15 CLOUD UPDATE REQUIRED.');
      if(id!==generation)return null;
      if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;}if(wantStats&&next.stats)statsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
@@ -86,9 +87,10 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  function actionable(asset,q,preferred){
    if(!cloudHealthy())return null;const now=Date.now();
    const pool=[...data.active];if(preferred?.sid&&data.signal?.id===preferred.sid&&!pool.some(s=>s.id===preferred.sid))pool.push(data.signal);
-   return pool.filter(s=>s.asset===asset&&s.strategy_policy==='multi-six-demo-v1'&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.created-a.created||b.score-a.score||a.id.localeCompare(b.id))[0]||null;
+   return pool.filter(s=>s.asset===asset&&s.strategy_policy==='multi-six-v1'&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.created-a.created||b.score-a.score||a.id.localeCompare(b.id))[0]||null;
  }
- window.obsDashboard=Object.freeze({refresh,record,fresh,cloudHealthy,actionable,diagnostics,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});
+ async function moreHistory(){if(!fresh()||!data.historyHasMore||historyLimit>=500)return null;historyLimit=Math.min(500,historyLimit+10);return refresh({loadMore:true});}
+ window.obsDashboard=Object.freeze({refresh,moreHistory,historyHasMore:()=>fresh()&&!!data.historyHasMore&&historyLimit<500,historyLimit:()=>historyLimit,activeCount:()=>fresh()?data.active.length:0,record,fresh,cloudHealthy,actionable,diagnostics,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});
  el('connection').addEventListener('click',()=>{const d=el('health-dialog');if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');paintHealth();refresh();});
  el('health-refresh').addEventListener('click',()=>refresh());
  const filters=[...el('performance-filter').querySelectorAll('button')];const paintFilter=()=>filters.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.asset===assetFilter)));paintFilter();

@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v15.0-onyx';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=15.0-onyx','./auto.js','./auto.js?v=15.0-onyx','./app.js','./app.js?v=15.0-onyx','./extras.js','./extras.js?v=15.0-onyx','./intelligence.js','./intelligence.js?v=15.0-onyx','./manifest.webmanifest','./icon.svg','./onyx-launcher-icon-192-v14.png','./onyx-launcher-icon-512-v14.png','./onyx-launcher-icon-maskable-512-v14.png','./onyx-launcher-touch-180-v14.png'];
+const CACHE=PREFIX+'v15.2-onyx';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=15.2-onyx','./auto.js','./auto.js?v=15.2-onyx','./app.js','./app.js?v=15.2-onyx','./extras.js','./extras.js?v=15.2-onyx','./intelligence.js','./intelligence.js?v=15.2-onyx','./manifest.webmanifest','./icon.svg','./onyx-launcher-icon-192-v14.png','./onyx-launcher-icon-512-v14.png','./onyx-launcher-icon-maskable-512-v14.png','./onyx-launcher-touch-180-v14.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
