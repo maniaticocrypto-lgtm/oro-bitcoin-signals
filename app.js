@@ -9,7 +9,9 @@ const isAsset = asset => asset==='XAUUSD'||asset==='BTCUSD';
 function rememberAsset(asset){if(isAsset(asset))try{localStorage.setItem(ASSET_KEY,asset);}catch{}}
 function rememberedAsset(){try{const asset=localStorage.getItem(ASSET_KEY);return isAsset(asset)?asset:'XAUUSD';}catch{return 'XAUUSD';}}
 // Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
-const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,stopBufferAtr:.20,targetBufferAtr:.10,minStopAtr:.50,minRR1:1.25,minRR2:1.75});
+const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,targetBufferAtr:.10,minRR1:1.25,minRR2:1.75});
+// Experimental V15.4: per-asset closed-frame ATR floors and structural buffers.
+const STOP_RULES=Object.freeze({XAUUSD:Object.freeze({minStopAtr:1.50,stopBufferAtr:.50}),BTCUSD:Object.freeze({minStopAtr:1.25,stopBufferAtr:.40})});
 // V11: entry frames only; H4/D1 are contextual, never signal generators.
 const ENTRY_TFS=Object.freeze(['5m','15m','30m','1h']);
 const CONTEXT_TFS=Object.freeze(['4h','1d']);
@@ -255,10 +257,12 @@ function roundCents(n,up) {
   // Avoid floating-point noise at exact cent boundaries.
   return Math.abs(v-nearest)<1e-7?nearest:up?Math.ceil(v):Math.floor(v);
 }
-function evaluateSetup(bias,q,av,structure) {
+function evaluateSetup(bias,q,av,structure,asset) {
   const fail=(reason,ratios=null)=>({action:'WAIT',levels:null,reason,ratios});
   if(bias!=='BUY'&&bias!=='SELL') return fail('NO HIGH-CONFLUENCE DIRECTION.');
   if(!positive(av)) return fail('VALID ATR IS REQUIRED FOR STRUCTURE BUFFERS.');
+  const rule=Object.hasOwn(STOP_RULES,asset)?STOP_RULES[asset]:null;
+  if(!rule) return fail('UNKNOWN ASSET: VOLATILITY STOP POLICY REQUIRED.');
   if(!q||!q.fresh||!positive(q.bid)||!positive(q.ask)||q.ask<q.bid) return fail('VALID, RECENT BID AND ASK REQUIRED TO CHECK SPREAD AND RISK.');
   const buy=bias==='BUY', direction=buy?1:-1;
   const spread=q.ask-q.bid, halfSpread=spread/2;
@@ -268,14 +272,20 @@ function evaluateSetup(bias,q,av,structure) {
   const stopName=buy?'SUPPORT':'RESISTANCE', targetName=buy?'RESISTANCE':'SUPPORT';
   if(!stop) return fail(`NO ACTIVE ${stopName} FOR A STRUCTURE-BASED STOP.`);
   if(!target1||!target2) return fail(`NEED TWO DISTINCT ACTIVE ${targetName} ZONES FOR TP1 AND TP2. NO ARTIFICIAL TARGETS.`);
-  const stopBuffer=Math.max(.01,av*STRUCTURE_RULES.stopBufferAtr);
+  const stopBuffer=Math.max(.01,av*rule.stopBufferAtr);
   const targetBuffer=Math.max(.01,av*STRUCTURE_RULES.targetBufferAtr);
   const stopAnchor=buy?stop.low:stop.high;
   const firstAnchor=buy?target1.low:target1.high, secondAnchor=buy?target2.low:target2.high;
   // Mid-price structure -> estimated exit quote, assuming the current spread stays constant.
   // Entry is rounded against the trade; every exit is rounded in the conservative direction.
   const entry=roundCents(buy?q.ask:q.bid,buy);
-  const sl=roundCents(stopAnchor-direction*(stopBuffer+halfSpread),!buy);
+  const structureSL=roundCents(stopAnchor-direction*(stopBuffer+halfSpread),!buy);
+  // Enforce the floor OUTWARD from the planned execution-side entry. Preserve
+  // the buffered structure when it is farther away; never pull it inward.
+  const floorRisk=roundCents(av*rule.minStopAtr,true);
+  if(!Number.isSafeInteger(structureSL)||structureSL<=0||!Number.isSafeInteger(floorRisk)||floorRisk<=0)return fail('INVALID VOLATILITY STOP.');
+  const floorSL=entry-direction*floorRisk;
+  const sl=buy?Math.min(structureSL,floorSL):Math.max(structureSL,floorSL);
   const tp1=roundCents(firstAnchor-direction*(targetBuffer+halfSpread),!buy);
   const tp2=roundCents(secondAnchor-direction*(targetBuffer+halfSpread),!buy);
   if(![entry,sl,tp1,tp2].every(x=>Number.isSafeInteger(x)&&x>0)) return fail('INVALID STRUCTURE LEVELS AT DISPLAY PRECISION.');
@@ -283,14 +293,14 @@ function evaluateSetup(bias,q,av,structure) {
   const exitNow=buy?q.bid:q.ask;
   if(risk<=0||direction*(exitNow-sl/100)<=0) return fail('STRUCTURE STOP IS AT OR BEYOND THE CURRENT EXIT QUOTE.');
   if(reward1<=0||reward2<=reward1) return fail(`NEAREST ${targetName} IS TOO CLOSE OR TARGETS OVERLAP AFTER SPREAD AND BUFFER.`);
-  if(risk/100<av*STRUCTURE_RULES.minStopAtr) return fail('STRUCTURE STOP IS TOO TIGHT (LESS THAN 0.50 ATR).');
+  if(risk<floorRisk) return fail('VOLATILITY STOP FLOOR NOT MET.');
   const ratios=[reward1/risk,reward2/risk];
   // Integer cents let us enforce the exact 1.25 and 1.75 thresholds before display rounding.
   const fails1=4*reward1<5*risk, fails2=4*reward2<7*risk;
   if(fails1||fails2) {
     return fail(`INSUFFICIENT REWARD: TP1 1:${ratios[0].toFixed(3)} / TP2 1:${ratios[1].toFixed(3)}. ${fails1&&fails2?'BOTH TARGETS':fails1?'TP1':'TP2'} BELOW MINIMUM (UNROUNDED). REQUIRED 1:1.25 / 1:1.75. NO TARGETS SKIPPED OR EXTENDED.`,ratios);
   }
-  return {action:bias,levels:{entry:entry/100,sl:sl/100,tp1:tp1/100,tp2:tp2/100},ratios,target1Zone:{low:target1.low,high:target1.high},reason:`STOP BEYOND ${stopName}; TP1 AND TP2 BEFORE THE NEXT TWO ${targetName} ZONES. BOTH REWARD FILTERS PASSED.`,spread};
+  return {action:bias,levels:{entry:entry/100,sl:sl/100,tp1:tp1/100,tp2:tp2/100},ratios,target1Zone:{low:target1.low,high:target1.high},reason:`STOP BEYOND ${stopName}; ${rule.minStopAtr.toFixed(2)} ATR MINIMUM / ${rule.stopBufferAtr.toFixed(2)} ATR STRUCTURE BUFFER. TP1 AND TP2 BEFORE THE NEXT TWO ${targetName} ZONES. BOTH REWARD FILTERS PASSED.`,spread};
 }
 
 async function getJson(path, parentSignal) {
@@ -388,7 +398,7 @@ function evaluateFrame(tf,c,q,now=Date.now(),asset,context) {
   const last=c.at(-1),a=analyze(c,tf),age=now-(last.time+INTERVALS[tf]);
   const block=!q?'QUOTE UNAVAILABLE':!q.fresh||now>=q.validUntil?(q.state==='closed'?'MARKET CLOSED':'QUOTE STALE OR UNVERIFIED'):age<0||age>INTERVALS[tf]*2?'LATEST CLOSED CANDLE IS TOO OLD':null;
   const reference=block?last.close:positive(q.bid)&&positive(q.ask)?(q.bid+q.ask)/2:q.price;
-  const baseSetup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,findStructureLevels(c,reference,a.av)):null;
+  const baseSetup=!block&&a.bias!=='WAIT'?evaluateSetup(a.bias,q,a.av,findStructureLevels(c,reference,a.av),asset):null;
   const setup=applyIntradayFilters(asset,tf,baseSetup,q,a.av,context);
   return {tf,c,a,block,setup,action:setup?.action??'WAIT',expiresAt:block?0:Math.min(q.validUntil,last.time+3*INTERVALS[tf],setup?.contextExpiresAt??Infinity)};
 }
