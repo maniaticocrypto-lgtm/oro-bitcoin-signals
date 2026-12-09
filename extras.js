@@ -9,7 +9,7 @@ function setConnection(state) {
   const el=id=>document.getElementById(id);
   const sessions=[['SYDNEY','Australia/Sydney',8,17],['ASIAN','Asia/Tokyo',9,18],['LONDON','Europe/London',8,17],['NEW YORK','America/New_York',8,17]];
   const formatters=sessions.map(([name,timeZone,start,end])=>({name,start,end,format:new Intl.DateTimeFormat('en-US',{timeZone,weekday:'short',hour:'numeric',hourCycle:'h23'})}));
-  function sessionName(now,asset){
+  function sessionName(now){
     const open=formatters.filter(({format,start,end})=>{
       const parts=Object.fromEntries(format.formatToParts(now).map(p=>[p.type,p.value]));
       return !['Sat','Sun'].includes(parts.weekday)&&+parts.hour>=start&&+parts.hour<end;
@@ -18,8 +18,8 @@ function setConnection(state) {
     for(const name of ['NEW YORK','LONDON','ASIAN','SYDNEY'])if(open.includes(name))return name;
     return 'OFF HOURS';
   }
-  function refreshSession(){el('session-name').textContent=sessionName(new Date(),el('asset').value);}
-  refreshSession();el('asset').addEventListener('change',refreshSession);setInterval(refreshSession,30000);
+  function refreshSession(){el('session-name').textContent=sessionName(new Date());}
+  refreshSession();setInterval(refreshSession,30000);
 
   // Public Biquote calendar: next three distinct upcoming high-impact US releases.
   const url='https://biquote.io/api/calendar/upcoming?countries=US&importance=high&limit=100';

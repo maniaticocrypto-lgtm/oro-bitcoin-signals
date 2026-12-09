@@ -33,7 +33,6 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  const el=id=>document.getElementById(id),text=(id,value)=>{el(id).textContent=value;};
  const tfLabel={'5m':'M5','15m':'M15','30m':'M30','1h':'H1'},period={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000};
  let data=null,received=0,error='',inflight=null,statsAt=0,generation=0,assetFilter='XAUUSD',policyFilter='current';
- try{const saved=localStorage.getItem('obs-performance-filter-v131');if(saved==='XAUUSD')assetFilter=saved;}catch{}
  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'NEVER';
  const fresh=()=>!!data&&Date.now()-received<150000&&!error&&window.obsCloud.configured();
  const percent=(n,d)=>d?`${(100*n/d).toFixed(1)}%`:'--';
@@ -93,9 +92,8 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  window.obsDashboard=Object.freeze({refresh,moreHistory,historyHasMore:()=>fresh()&&!!data.historyHasMore&&historyLimit<500,historyLimit:()=>historyLimit,activeCount:()=>fresh()?data.active.length:0,record,fresh,cloudHealthy,actionable,diagnostics,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});
  el('connection').addEventListener('click',()=>{const d=el('health-dialog');if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');paintHealth();refresh();});
  el('health-refresh').addEventListener('click',()=>refresh());
- const filters=[...el('performance-filter').querySelectorAll('button')];const paintFilter=()=>filters.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.asset===assetFilter)));paintFilter();
- for(const b of filters)b.addEventListener('click',()=>{assetFilter=b.dataset.asset;try{localStorage.setItem('obs-performance-filter-v131',assetFilter);}catch{}paintFilter();paintStats();if(!data?.statsByAsset)refresh({forceStats:true});});
- el('signal-policy-filter').addEventListener('change',e=>{policyFilter=e.target.value;paintStats();refresh({forceStats:true});});
+ const policyButtons=[...el('signal-policy-filter').querySelectorAll('button[data-policy]')];
+ for(const b of policyButtons)b.addEventListener('click',()=>{if(!['current','prior','all'].includes(b.dataset.policy))return;policyFilter=b.dataset.policy;for(const button of policyButtons)button.setAttribute('aria-pressed',String(button===b));paintStats();refresh({forceStats:true});});
  el('performance-panel').addEventListener('toggle',()=>{if(el('performance-panel').open){paintStats();refresh({forceStats:true});}});
  for(const event of ['obs-cloud-settings','obs-owner-access'])window.addEventListener(event,()=>{generation++;inflight=null;data=null;received=statsAt=0;refresh();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

@@ -4,10 +4,8 @@ const API = 'https://biquote.io/api';
 const INTERVALS = {'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
 const MAX_QUOTE_AGE = 300000;
 const HISTORY_KEY = 'obs-history';
-const ASSET_KEY = 'obs-selected-asset-v1';
-const isAsset = asset => asset==='XAUUSD';
-function rememberAsset(asset){if(isAsset(asset))try{localStorage.setItem(ASSET_KEY,asset);}catch{}}
-function rememberedAsset(){try{const asset=localStorage.getItem(ASSET_KEY);return isAsset(asset)?asset:'XAUUSD';}catch{return 'XAUUSD';}}
+const GOLD_ASSET = 'XAUUSD';
+const isAsset = asset => asset===GOLD_ASSET;
 // Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
 const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,targetBufferAtr:.10,minRR1:1.25,minRR2:1.75});
 // Experimental V15.4: per-asset closed-frame ATR floors and structural buffers.
@@ -102,7 +100,7 @@ function startStream(){if(!signalVisible()||streamSocket||streamRetry||typeof We
    const t=m.arguments?.[0],asset=String(t?.symbol||'').toUpperCase(),bid=Number(t?.bid),ask=Number(t?.ask),time=Date.parse(t?.timestamp||'');
    if(!isAsset(asset)||!positive(bid)||!positive(ask)||ask<bid||!Number.isFinite(time)||Date.now()-time>10000||time>Date.now()+2000||time<(streamTicks.get(asset)?.time||0))continue;
    streamDelay=2000;streamTicks.set(asset,{price:(bid+ask)/2,bid,ask,time});
-   if(!signalVisible()||$('asset').value!==asset||Date.now()-streamLastPaint<250)continue;
+   if(!signalVisible()||GOLD_ASSET!==asset||Date.now()-streamLastPaint<250)continue;
    const q=liveQuote(asset);if(!q)continue;streamLastPaint=Date.now();renderQuote(q);
    // Quote display is live; orders and official signals remain cloud-authoritative.
    // A tick outside the original entry window hides actionable levels immediately.
@@ -113,7 +111,7 @@ function startStream(){if(!signalVisible()||streamSocket||streamRetry||typeof We
   }
  };
  ws.onerror=()=>{try{ws.close();}catch{}};
- ws.onclose=()=>{if(streamSocket!==ws)return;stopStream();if(signalVisible()){const q=restQuotes.get($('asset').value);if(q&&Date.now()<q.validUntil)renderQuote(q);else text('price-state','LIVE STREAM RECONNECTING · WAITING FOR QUOTE');}retryStream();};
+ ws.onclose=()=>{if(streamSocket!==ws)return;stopStream();if(signalVisible()){const q=restQuotes.get(GOLD_ASSET);if(q&&Date.now()<q.validUntil)renderQuote(q);else text('price-state','LIVE STREAM RECONNECTING · WAITING FOR QUOTE');}retryStream();};
 }
 function syncStream(){if(signalVisible())startStream();else stopStream();}
 const fmt = n => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : '--';
@@ -556,7 +554,7 @@ function paintOfficial(asset,q,frames,preferred,context){
  scheduleExpiry(q,{expiresAt:r.entry_expires,validity:'ACTIVE'});return true;
 }
 async function scanSelected(reset=false){
-  const asset=$('asset').value;
+  const asset=GOLD_ASSET;
   if(!['XAUUSD'].includes(asset)||!signalVisible())return;
   if(activeRequest&&!reset)return;
   clearTimeout(scanTimer);scanTimer=null;
@@ -655,25 +653,20 @@ $('clear-history').addEventListener('click',()=>{
   if(fresh)historyView.cutoff=Math.max(historyView.cutoff,window.obsDashboard.serverTime());
   historyView.localCutoff=Date.now();expandedHistory.clear();writeHistoryView();renderHistory();
 });
-// Explicit notification navigation takes priority over the last manually selected asset.
+// Gold is fixed; a valid notification can still select its specific setup.
 const launchUrl=new URL(location.href),launchParams=launchUrl.searchParams;
 const launchAsset=launchParams.get('asset'),launchTf=launchParams.get('tf');
-$('asset').value=isAsset(launchAsset)?launchAsset:rememberedAsset();
-rememberAsset($('asset').value);
 if(isAsset(launchAsset)&&ENTRY_TFS.includes(launchTf)){
   const action=launchParams.get('action');
   const integerParam=key=>{const value=launchParams.get(key);return value&&/^\d{1,16}$/.test(value)&&Number.isSafeInteger(Number(value))?Number(value):null;};
   const sid=launchParams.get('sid');
   preferredAlert={tf:launchTf,action:['BUY','SELL'].includes(action)?action:null,candle:integerParam('candle'),expiresAt:integerParam('expires'),sid:intel.validId(sid)&&sid.startsWith(launchAsset+'|'+launchTf+'|')?sid:null};
 }
-// Consume the deep link once so a later reload cannot override the remembered asset.
+// Consume the deep link once so a later reload cannot reopen the old setup.
 if(['asset','tf','action','candle','expires','sid'].some(k=>launchParams.has(k))){
   for(const k of ['asset','tf','action','candle','expires','sid'])launchParams.delete(k);
   try{window.history.replaceState(window.history.state,'',launchUrl.href);}catch{}
 }
-// Refresh the existing session label; extras.js has already attached its change listener.
-$('asset').dispatchEvent(new Event('change'));
-$('asset').addEventListener('change',()=>{rememberAsset($('asset').value);preferredAlert=null;scanSelected(true);});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){++requestId;activeRequest?.abort();activeRequest=null;clearTimeout(scanTimer);clearTimeout(expiryTimer);scanTimer=expiryTimer=null;}
   else scanSelected(true);
