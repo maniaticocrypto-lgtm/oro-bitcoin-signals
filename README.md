@@ -1,10 +1,9 @@
-# ONYX V15.4 website
+# ONYX V16.0 Gold Specialist website
 
-Upload only the contents of this folder to the existing GitHub Pages repo
-following the Cloudflare V15.4 deployment. No private files or keys.
-Keep the V15.3 EA installed. New site requires V15.4 cloud release and the
-multi-six-volatility-v3 policy. The Current Signal selects official records
-only under the current policy; earlier signals remain in history. Choose
-V15.4 VOLATILITY TRIAL, V15.3 QUALITY TRIAL, or ALL VERSIONS in Performance
-Intelligence. The local analysis remains context only. Broker stats are
-unchanged. The service-worker cache is versioned 15.4; reopen the PWA.
+Publish only the contents of this directory to the existing ONYX GitHub
+Pages repository after cloud V16.0 is verified. Requires release 16.0 and
+assetPolicy gold-only-v1. Existing PWA identity, pairing and saved owner
+access preserved. Reload/reopen without clearing stored site data.
+Gold-only data, controls, notifications and statistics. Historic gold
+cohorts retain their original strategy policy. Keep Auto OFF until MT5
+executor V16.0 and the new dashboard pass DEMO readiness checks.

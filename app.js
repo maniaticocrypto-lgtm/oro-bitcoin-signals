@@ -5,20 +5,20 @@ const INTERVALS = {'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':360000
 const MAX_QUOTE_AGE = 300000;
 const HISTORY_KEY = 'obs-history';
 const ASSET_KEY = 'obs-selected-asset-v1';
-const isAsset = asset => asset==='XAUUSD'||asset==='BTCUSD';
+const isAsset = asset => asset==='XAUUSD';
 function rememberAsset(asset){if(isAsset(asset))try{localStorage.setItem(ASSET_KEY,asset);}catch{}}
 function rememberedAsset(){try{const asset=localStorage.getItem(ASSET_KEY);return isAsset(asset)?asset:'XAUUSD';}catch{return 'XAUUSD';}}
 // Conservative, uncalibrated setup rules. Ratios use the displayed execution-side levels.
 const STRUCTURE_RULES=Object.freeze({lookback:120,pivotBars:2,zoneAtr:.25,targetBufferAtr:.10,minRR1:1.25,minRR2:1.75});
 // Experimental V15.4: per-asset closed-frame ATR floors and structural buffers.
-const STOP_RULES=Object.freeze({XAUUSD:Object.freeze({minStopAtr:1.50,stopBufferAtr:.50}),BTCUSD:Object.freeze({minStopAtr:1.25,stopBufferAtr:.40})});
+const STOP_RULES=Object.freeze({XAUUSD:Object.freeze({minStopAtr:1.50,stopBufferAtr:.50})});
 // V11: entry frames only; H4/D1 are contextual, never signal generators.
 const ENTRY_TFS=Object.freeze(['5m','15m','30m','1h']);
 const CONTEXT_TFS=Object.freeze(['4h','1d']);
 // Commission-free, swap-free intraday baseline, not a verified broker quote.
 // Keep the observed FEED spread guard; do not add an arbitrary spread surcharge.
 // Optional verified extra round-trip costs are USD per unit of underlying exposure.
-const COST_RULES=Object.freeze({maxSpreadAtr:.15,extraRoundTrip:Object.freeze({XAUUSD:0,BTCUSD:0})});
+const COST_RULES=Object.freeze({maxSpreadAtr:.15,extraRoundTrip:Object.freeze({XAUUSD:0})});
 function higherContext(rows,q,now=Date.now()) {
   const items=[];
   if(!q?.fresh||now>=q.validUntil)return {ready:false,items,reason:'FRESH QUOTE REQUIRED FOR HIGHER-TIMEFRAME CONTEXT.'};
@@ -37,6 +37,7 @@ function higherContext(rows,q,now=Date.now()) {
   return {ready:true,items,expiresAt:Math.min(...items.map(x=>x.expiresAt))};
 }
 function applyIntradayFilters(asset,tf,setup,q,av,context,costRules=COST_RULES) {
+  if(asset!=='XAUUSD')return {action:'WAIT',levels:null,ratios:null,reason:'GOLD ONLY'};
   if(!ENTRY_TFS.includes(tf))return {action:'WAIT',levels:null,ratios:null,reason:'HIGHER TIMEFRAME IS CONTEXT ONLY.'};
   if(!setup||setup.action==='WAIT')return setup;
   const fail=(reason,ratios=null)=>({action:'WAIT',levels:null,ratios,reason});
@@ -95,7 +96,7 @@ function startStream(){if(!signalVisible()||streamSocket||streamRetry||typeof We
  ws.onopen=()=>send({protocol:'json',version:1});
  ws.onmessage=event=>{if(streamSocket!==ws||typeof event.data!=='string')return;
   for(const part of event.data.split('\u001e')){if(!part)continue;let m;try{m=JSON.parse(part);}catch{continue;}
-   if(!handshake){if(m.error){ws.close();return;}handshake=true;clearTimeout(streamHandshake);streamHandshake=null;send({type:1,invocationId:'onyx-sub',target:'Subscribe',arguments:[['XAUUSD','BTCUSD']]});streamPing=setInterval(()=>send({type:6}),15000);continue;}
+   if(!handshake){if(m.error){ws.close();return;}handshake=true;clearTimeout(streamHandshake);streamHandshake=null;send({type:1,invocationId:'onyx-sub',target:'Subscribe',arguments:[['XAUUSD']]});streamPing=setInterval(()=>send({type:6}),15000);continue;}
    if(m.type===7||(m.type===3&&m.invocationId==='onyx-sub'&&m.error)){ws.close();return;}
    if(m.type!==1||String(m.target).toLowerCase()!=='receivetick')continue;
    const t=m.arguments?.[0],asset=String(t?.symbol||'').toUpperCase(),bid=Number(t?.bid),ask=Number(t?.ask),time=Date.parse(t?.timestamp||'');
@@ -123,6 +124,7 @@ const text = (id, value) => { $(id).textContent = value; };
 
 // The provider sends mid/bid/ask, not a meaningful CFD last-trade price.
 function parseQuote(raw, asset, now = Date.now()) {
+  if(asset!=='XAUUSD')throw Error('GOLD ONLY');
   const q = raw?.data ?? raw;
   if (!q || typeof q !== 'object') throw Error('INVALID QUOTE RESPONSE');
   if (q.symbol && String(q.symbol).toUpperCase() !== asset) throw Error('WRONG QUOTE SYMBOL');
@@ -141,6 +143,7 @@ function parseQuote(raw, asset, now = Date.now()) {
 // biquote /ohlc returns {symbol, interval, bars:[...]} newest first.
 // Discard unfinished bars, duplicates, invalid values and future bars, then sort.
 function parseBars(raw, asset, tf, now = Date.now()) {
+  if(asset!=='XAUUSD')throw Error('GOLD ONLY');
   const body = raw?.data && !Array.isArray(raw.data) ? raw.data : raw;
   if (body?.symbol && String(body.symbol).toUpperCase() !== asset) throw Error('WRONG CANDLE SYMBOL');
   if (body?.interval && String(body.interval).toLowerCase() !== tf) throw Error('WRONG CANDLE TIMEFRAME');
@@ -554,7 +557,7 @@ function paintOfficial(asset,q,frames,preferred,context){
 }
 async function scanSelected(reset=false){
   const asset=$('asset').value;
-  if(!['XAUUSD','BTCUSD'].includes(asset)||!signalVisible())return;
+  if(!['XAUUSD'].includes(asset)||!signalVisible())return;
   if(activeRequest&&!reset)return;
   clearTimeout(scanTimer);scanTimer=null;
   const id=++requestId;

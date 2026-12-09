@@ -1,7 +1,7 @@
 'use strict';
 const PREFIX='oro-bitcoin-signals-';
-const CACHE=PREFIX+'v15.4-onyx';
-const FILES=['./','./index.html','./styles.css','./styles.css?v=15.4-onyx','./broker-performance.js','./broker-performance.js?v=15.4-onyx','./auto.js','./auto.js?v=15.4-onyx','./app.js','./app.js?v=15.4-onyx','./extras.js','./extras.js?v=15.4-onyx','./intelligence.js','./intelligence.js?v=15.4-onyx','./manifest.webmanifest','./icon.svg','./onyx-launcher-icon-192-v14.png','./onyx-launcher-icon-512-v14.png','./onyx-launcher-icon-maskable-512-v14.png','./onyx-launcher-touch-180-v14.png'];
+const CACHE=PREFIX+'v16.0-gold';
+const FILES=['./','./index.html','./styles.css','./styles.css?v=16.0-gold','./broker-performance.js','./broker-performance.js?v=16.0-gold','./auto.js','./auto.js?v=16.0-gold','./app.js','./app.js?v=16.0-gold','./extras.js','./extras.js?v=16.0-gold','./intelligence.js','./intelligence.js?v=16.0-gold','./manifest.webmanifest','./icon.svg','./onyx-launcher-icon-192-v14.png','./onyx-launcher-icon-512-v14.png','./onyx-launcher-icon-maskable-512-v14.png','./onyx-launcher-touch-180-v14.png'];
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(FILES.map(path=>new Request(path,{cache:'reload'})));
@@ -35,7 +35,7 @@ self.addEventListener('fetch',event=>{
 // Native Web Push; no trading or polling in the service worker.
 self.addEventListener('push',event=>event.waitUntil((async()=>{
   let m; try {m=event.data.json();} catch {m={title:'ONYX AI TRADER',body:'OPEN THE APP TO CHECK ALERTS.'};}
-  if(!m||typeof m!=='object') return;
+  if(!m||typeof m!=='object'||(m.asset&&m.asset!=='XAUUSD')) return;
   const data={asset:m.asset,tf:m.tf,expiresAt:m.expiresAt,signalId:m.signalId,outcomeAlert:m.outcomeAlert===true};
   if(m.expiresAt && Date.now()>m.expiresAt) {
     return self.registration.showNotification('ONYX AI TRADER',{body:'AN ALERT WAS DELAYED. OPEN THE APP FOR FRESH ANALYSIS.',tag:'obs-delayed',icon:'./onyx-launcher-icon-192-v14.png',data});
@@ -46,14 +46,14 @@ self.addEventListener('notificationclick',event=>{
   event.notification.close();
   const url=new URL('./',self.registration.scope), d=event.notification.data||{};
   url.searchParams.set('onyxView','signals'); // A deliberate notification tap overrides the remembered tab once.
-  if(['XAUUSD','BTCUSD'].includes(d.asset)){
+  if(['XAUUSD'].includes(d.asset)){
     url.searchParams.set('asset',d.asset);
     if(!d.outcomeAlert&&['5m','15m','30m','1h'].includes(d.tf)){
       url.searchParams.set('tf',d.tf);
       // V11 already includes the asset, timeframe, direction and candle in its alert tag.
-      const match=/^obs-(XAUUSD|BTCUSD)-(5m|15m|30m|1h)-(BUY|SELL)-(\d{1,16})$/.exec(event.notification.tag||'');
+      const match=/^obs-(XAUUSD)-(5m|15m|30m|1h)-(BUY|SELL)-(\d{1,16})$/.exec(event.notification.tag||'');
       if(match&&match[1]===d.asset&&match[2]===d.tf){url.searchParams.set('action',match[3]);url.searchParams.set('candle',match[4]);}
-      if(typeof d.signalId==='string'&&/^(XAUUSD|BTCUSD)\|(5m|15m|30m|1h)\|\d{1,16}\|(BUY|SELL)$/.test(d.signalId)&&d.signalId.startsWith(d.asset+'|'+d.tf+'|'))url.searchParams.set('sid',d.signalId);
+      if(typeof d.signalId==='string'&&/^(XAUUSD)\|(5m|15m|30m|1h)\|\d{1,16}\|(BUY|SELL)$/.test(d.signalId)&&d.signalId.startsWith(d.asset+'|'+d.tf+'|'))url.searchParams.set('sid',d.signalId);
       if(Number.isSafeInteger(d.expiresAt)&&d.expiresAt>0)url.searchParams.set('expires',String(d.expiresAt));
     }
   }

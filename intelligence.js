@@ -6,7 +6,7 @@ const TRACK_RULES=Object.freeze({maxEntryDriftR:.25,maxSampleAge:90000,maxGap:15
 const OPEN_OUTCOMES=new Set(['IN_PROGRESS','TP1_HIT','IN_PROGRESS_GAP','TP1_HIT_GAP']);
 const positive=x=>Number.isFinite(x)&&x>0;
 const recordId=(asset,tf,candle,action)=>`${asset}|${tf}|${candle}|${action}`;
-const validId=x=>typeof x==='string'&&/^(XAUUSD|BTCUSD)\|(5m|15m|30m|1h)\|\d{1,16}\|(BUY|SELL)$/.test(x);
+const validId=x=>typeof x==='string'&&/^(XAUUSD)\|(5m|15m|30m|1h)\|\d{1,16}\|(BUY|SELL)$/.test(x);
 function validQuote(q,now){return !!q?.fresh&&Number.isFinite(q.validUntil)&&now<q.validUntil&&positive(q.bid)&&positive(q.ask)&&q.ask>=q.bid&&Number.isFinite(q.time)&&q.time<=now+30000;}
 const recentSample=(q,now)=>validQuote(q,now)&&Math.max(now-q.time,Number.isFinite(q.age)?q.age:0)<=TRACK_RULES.maxSampleAge;
 function entryValidity(s,q,now){
@@ -32,8 +32,8 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
 (function(){
  const el=id=>document.getElementById(id),text=(id,value)=>{el(id).textContent=value;};
  const tfLabel={'5m':'M5','15m':'M15','30m':'M30','1h':'H1'},period={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000};
- let data=null,received=0,error='',inflight=null,statsAt=0,generation=0,assetFilter='ALL',policyFilter='current';
- try{const saved=localStorage.getItem('obs-performance-filter-v131');if(['ALL','XAUUSD','BTCUSD'].includes(saved))assetFilter=saved;}catch{}
+ let data=null,received=0,error='',inflight=null,statsAt=0,generation=0,assetFilter='XAUUSD',policyFilter='current';
+ try{const saved=localStorage.getItem('obs-performance-filter-v131');if(saved==='XAUUSD')assetFilter=saved;}catch{}
  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'NEVER';
  const fresh=()=>!!data&&Date.now()-received<150000&&!error&&window.obsCloud.configured();
  const percent=(n,d)=>d?`${(100*n/d).toFixed(1)}%`:'--';
@@ -44,7 +44,7 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    if(!fresh()){text('cloud-health-status',error||'CHECKING CLOUD...');text('cloud-news-health','CALENDAR: NOT VERIFIED');text('cloud-push-health',window.obsCloud.notificationsEnabled()?'DEVICE PAIRED · PUSH DELIVERY NOT VERIFIED':'CLOUD ALERTS NOT PAIRED OR NOTIFICATION PERMISSION OFF');return;}
    const now=data.serverTime+Math.max(0,Date.now()-received),tick=data.meta?.last_tick;
    text('cloud-health-status',tick>0&&now-tick<=180000?`SCANNER HEARTBEAT: ${time(tick)}`:`SCANNER HEARTBEAT OVERDUE · LAST ${time(tick)}`);
-   for(const asset of ['XAUUSD','BTCUSD'])for(const tf of Object.keys(tfLabel)){
+   for(const asset of ['XAUUSD'])for(const tf of Object.keys(tfLabel)){
      const row=data.health?.find(x=>x.combo===asset+'|'+tf),state=healthState(row,tf,now);
      const div=document.createElement('div');div.className='health-row';const left=document.createElement('span'),right=document.createElement('span'),detail=document.createElement('small'),last=document.createElement('small'),strong=document.createElement('strong');
      left.textContent=`${asset} · ${tfLabel[tf]}`;detail.textContent=row?.detail||'AWAITING FIRST SCHEDULED CHECK';left.append(detail);
@@ -59,7 +59,7 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    text('performance-status',`${s.completed} COMPLETED · ${s.unknown} UNVERIFIED`);
    text('perf-total',s.total.toLocaleString('en-US'));text('perf-active',s.active.toLocaleString('en-US'));text('perf-tp1',percent(s.tp1,s.completed));text('perf-tp2',percent(s.tp2,s.completed));text('perf-sl',percent(s.slBefore,s.completed));text('perf-unknown',s.unknown.toLocaleString('en-US'));
    const ranking=(r,label)=>!r?'NO RESULTS YET':r.tie?'TIE':`${label(r.name)} · ${percent(r.tp1,r.completed)} (N=${r.completed})`;
-   text('perf-asset',ranking(s.assetBest,x=>x==='XAUUSD'?'GOLD':'BTC'));text('perf-tf',ranking(s.tfBest,x=>tfLabel[x]||x));
+   text('perf-asset',ranking(s.assetBest,()=> 'GOLD'));text('perf-tf',ranking(s.tfBest,x=>tfLabel[x]||x));
    const root=el('strategy-results');root.replaceChildren();
    const rows=(policyFilter==='current'?data.qualityStats?.[assetFilter]?.strategies:policyFilter==='prior'?data.priorQualityStats?.[assetFilter]?.strategies:data.strategyStats?.[assetFilter])||[];
    for(const x of rows){const row=document.createElement('div'),name=document.createElement('strong'),counts=document.createElement('small'),hits=document.createElement('small');row.className='strategy-row';name.textContent=x.strategy;counts.textContent=`${x.total} ISSUED · ${x.completed} COMPLETE · ${x.active} ACTIVE · ${x.unknown} UNVERIFIED`;hits.textContent=`TP1 ${percent(x.tp1,x.completed)} · TP2 ${percent(x.tp2,x.completed)} · SL BEFORE TP1 ${percent(x.slBefore,x.completed)}`;const model=document.createElement('small');model.textContent=`MODEL EXPECTANCY ${Number.isFinite(x.expectancyR)?x.expectancyR.toFixed(2)+'R':'--'} · PF ${Number.isFinite(x.profitFactor)?x.profitFactor.toFixed(2):'--'} · N=${x.modelN||0}`;
@@ -75,17 +75,17 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
    const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>=55000),id=++generation;
    const task=(async()=>{try{
      const next=await window.obsCloud.dashboard({stats:wantStats,historyLimit,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
-     if(next.pilot!=='V13.1'||next.release!=='15.4'||next.strategyPolicy!=='multi-six-volatility-v3'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V15 CLOUD UPDATE REQUIRED.');
+     if(next.pilot!=='V13.1'||next.release!=='16.0'||next.assetPolicy!=='gold-only-v1'||next.strategyPolicy!=='multi-six-volatility-v3'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V16 GOLD CLOUD UPDATE REQUIRED.');
      if(id!==generation)return null;
      if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;next.qualityStats=data.qualityStats;next.priorQualityStats=data.priorQualityStats;}if(wantStats&&next.stats)statsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
-   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V15 CLOUD DEPLOYMENT.';paint();}return null;}})();
+   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V16 CLOUD DEPLOYMENT.';paint();}return null;}})();
    inflight=task;try{return await task;}finally{if(inflight===task)inflight=null;}
  }
  function cloudHealthy(){return fresh()&&Number.isFinite(data.meta?.last_tick)&&data.serverTime+Math.max(0,Date.now()-received)-data.meta.last_tick<=180000;}
  function diagnostics(asset){if(!cloudHealthy())return '';const row=(data.health||[]).filter(h=>h.combo?.startsWith(asset+'|')).sort((a,b)=>b.checked-a.checked)[0];return row?`${tfLabel[row.combo.split('|')[1]]||''} · ${row.detail||row.status}`:'';}
  function actionable(asset,q,preferred){
-   if(!cloudHealthy())return null;const now=Date.now();
+   if(asset!=='XAUUSD'||!cloudHealthy())return null;const now=Date.now();
    const pool=[...data.active];if(preferred?.sid&&data.signal?.id===preferred.sid&&!pool.some(s=>s.id===preferred.sid))pool.push(data.signal);
    return pool.filter(s=>s.asset===asset&&data.strategyPolicy==='multi-six-volatility-v3'&&s.strategy_policy===data.strategyPolicy&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.created-a.created||b.score-a.score||a.id.localeCompare(b.id))[0]||null;
  }

@@ -16,7 +16,7 @@ function setConnection(state) {
     }).map(x=>x.name);
     if(open.includes('LONDON')&&open.includes('NEW YORK'))return 'LONDON / NY';
     for(const name of ['NEW YORK','LONDON','ASIAN','SYDNEY'])if(open.includes(name))return name;
-    return asset==='BTCUSD'?'CRYPTO 24/7':'OFF HOURS';
+    return 'OFF HOURS';
   }
   function refreshSession(){el('session-name').textContent=sessionName(new Date(),el('asset').value);}
   refreshSession();el('asset').addEventListener('change',refreshSession);setInterval(refreshSession,30000);
