@@ -66,19 +66,51 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
      row.append(name,counts,hits,model,frames);root.append(row);}
    if(!rows.length)root.textContent='STRATEGY RESULTS UNAVAILABLE.';
  }
- function paint(){paintHealth();if(el('performance-panel').open)paintStats();window.dispatchEvent(new Event('obs-dashboard'));}
- let historyLimit=10;
- async function refresh({signalId=null,forceStats=false,loadMore=false}={}){
+ function paint(){paintHealth();paintAnalysis();if(el('performance-panel').open)paintStats();window.dispatchEvent(new Event('obs-dashboard'));}
+ let historyLimit=10,diagnosticsAt=0;
+ const consolePanel=el('analysis-console');
+ function paintAnalysis(){
+   if(!consolePanel?.open)return;
+   const openFrames=new Set([...el('analysis-frames').querySelectorAll('details[open]')].map(x=>x.dataset.frame));
+   const ids=['analysis-counts','analysis-frames','analysis-engines','analysis-rejections','analysis-recent'];
+   for(const id of ids)el(id).replaceChildren();
+   const d=fresh()?data.diagnostics:null;
+   if(!d?.available){text('analysis-status',d?'DIAGNOSTIC STORAGE UNAVAILABLE':'AWAITING VERIFIED CLOUD DIAGNOSTICS');return;}
+   const now=data.serverTime+Math.max(0,Date.now()-received),stale=now-d.asOf>180000;
+   text('analysis-status',`${stale?'DIAGNOSTIC SNAPSHOT OVERDUE':'CLOUD JOURNAL'} · ${time(d.asOf)} · ${cloudHealthy()?'SCANNER HEARTBEAT OK':'SCANNER HEARTBEAT OVERDUE'} · 24H COUNTERS ${d.summaryAsOf?time(d.summaryAsOf)+(now-d.summaryAsOf>900000?' OVERDUE':''):'NOT AVAILABLE'}`);
+   const make=(id,title,lines)=>{const row=document.createElement('div');row.className='strategy-row';const h=document.createElement('strong');h.textContent=title;row.append(h);for(const line of lines){const x=document.createElement('small');x.textContent=line;row.append(x);}el(id).append(row);};
+   for(const [name,value] of [['RECORDED SCANS',d.counts?.scans],['CANDIDATES',d.counts?.candidates],['SIGNALS ISSUED',d.counts?.issued],['MARKET CLOSED',d.counts?.closed]]){const cell=document.createElement('div'),k=document.createElement('small'),v=document.createElement('strong');k.textContent=name;v.textContent=String(value??'--');cell.append(k,v);el('analysis-counts').append(cell);}
+   const n=x=>Number.isFinite(x)?x.toFixed(3):'--',st=x=>Number.isFinite(x)?(x/1000).toFixed(0)+'s':'--';
+   for(const tf of Object.keys(tfLabel)){
+     const x=d.latest.find(r=>r.tf===tf);if(!x){make('analysis-frames',tfLabel[tf],['NO V17.0 SCAN RECORDED']);continue;}
+     const lines=[`${time(x.finished)} · ${x.status}${now-x.finished>period[tf]+180000?' · OVERDUE':''}`,x.detail,`REGIME ${x.regime||'NOT EVALUATED'} · ATR ${n(x.atr)} · ${x.issueDecision||'NO ENTRY DECISION'}`,`QUOTE ${x.quote?.state||'UNAVAILABLE'} · AGE AT CHECK ${st(x.quote?.age)} · SPREAD ${x.quote?.bid!=null&&x.quote?.ask!=null?n(x.quote.ask-x.quote.bid):'--'}`,`CLOSED CANDLES ${x.bars?.count??'NOT CHECKED'} · LAST OPEN ${time(x.bars?.last)}`];
+     if(x.context)lines.push(...x.context.frames.map(y=>`${y.tf.toUpperCase()} · ${y.count} BARS · LAST OPEN ${time(y.last)} · ${y.direction===1?'UP':y.direction===-1?'DOWN':y.direction===0?'NEUTRAL':'UNVERIFIED'}`));
+     if(x.quant||x.shadow?.quant){const v=x.quant||x.shadow.quant;lines.push(`ENGINE ${x.mode||'--'} · ${v.ready?'QUANT READY':v.reason}`,`GARCH σ ${n(v.garchSigma)} · EWMA σ ${n(v.ewmaSigma)} (USD / BAR)`,`VOL RATIO ${n(v.volRatio)} · MAD Z ${n(v.madZ)} · CUSUM ${v.cusum??'--'} · REGIME ${v.regime||'--'}`,`INITIAL STOP FACTOR ${n(v.stopFactor)} · ${v.shock?'ABNORMAL MOVEMENT / WAIT':'NO SHOCK'}`);if(x.shadow)lines.push(`SHADOW ONLY: ${x.shadow.action} · ${x.shadow.detail}`);}
+     if(x.context?.reason)lines.push(x.context.reason);if(x.precheckReason)lines.push(x.precheckReason);
+     for(const r of x.trace||[])lines.push(`${r.engine} ${r.side||''} · ${r.stage.replaceAll('_',' ')}${Number.isFinite(r.score)?' · '+r.score+'%':''} · ${r.reason}`);
+     const details=document.createElement('details');details.className='analysis-frame';details.dataset.frame=tf;details.open=openFrames.has(tf);const summary=document.createElement('summary');summary.textContent=`${tfLabel[tf]} · ${x.status}${x.action?' / '+x.action:''} · ${time(x.finished)}`;details.append(summary);const container=document.createElement('div');container.className='strategy-row';for(const line of lines){const t=document.createElement('small');t.textContent=line;container.append(t);}details.append(container);el('analysis-frames').append(details);
+   }
+   if(!d.counts)make('analysis-engines','COUNTERS NOT AVAILABLE',[]);
+   else for(const engine of ['TREND','REVERSAL','PULLBACK','BREAKOUT','LIQUIDITY','RANGE']){const count=stage=>d.engines.filter(x=>x.engine===engine&&x.stage===stage).reduce((n,x)=>n+x.n,0);const q=count('QUALITY_REJECT'),r=count('SETUP_REJECT'),a=count('QUALIFIED');make('analysis-engines',engine,[`${q+r+a} CANDIDATES · ${q} QUALITY REJECTED · ${r} SETUP REJECTED · ${a} QUALIFIED`,`${count('NO_TRIGGER')} NO TRIGGER · ${count('NOT_ELIGIBLE')} NOT ELIGIBLE (DIRECTION CHECKS)`]);}
+   if(!d.counts)make('analysis-rejections','COUNTERS NOT AVAILABLE',[]);else if(!d.rejections.length)make('analysis-rejections','NO CANDIDATE REJECTIONS RECORDED',[]);
+   for(const x of d.rejections)make('analysis-rejections',x.reason,[`${x.n} · ${x.stage.replaceAll('_',' ')}`]);
+   for(const x of d.recent.slice(0,20))make('analysis-recent',`${time(x.finished)} · ${tfLabel[x.tf]||x.tf} · ${x.status}`,[x.detail,x.issueDecision||'NO ENTRY DECISION']);
+ }
+ consolePanel?.addEventListener('toggle',()=>{if(consolePanel.open){paintAnalysis();refresh({forceDiagnostics:true});}});
+ el('analysis-refresh')?.addEventListener('click',()=>refresh({forceDiagnostics:true}));
+ async function refresh({signalId=null,forceStats=false,loadMore=false,forceDiagnostics=false}={}){
    if(!window.obsCloud.configured()){data=null;received=statsAt=0;error='UNLOCK OWNER ACCESS IN SETTINGS OR PAIR ALERTS TO VIEW CLOUD RESULTS.';paint();return null;}
-   if(inflight){await inflight;if(!loadMore&&!signalId&&(!forceStats||fresh()&&data.stats))return fresh()?data:null;}
+   if(inflight){await inflight;if(!forceDiagnostics&&!loadMore&&!signalId&&(!forceStats||fresh()&&data.stats))return fresh()?data:null;}
    const wantStats=el('performance-panel').open&&(forceStats||!data?.stats||Date.now()-statsAt>=55000),id=++generation;
+   const wantDiagnostics=!!consolePanel?.open&&(forceDiagnostics||!data?.diagnostics||Date.now()-diagnosticsAt>=120000);
    const task=(async()=>{try{
-     const next=await window.obsCloud.dashboard({stats:wantStats,historyLimit,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
-     if(next.pilot!=='V13.1'||next.release!=='16.0'||next.assetPolicy!=='gold-only-v1'||next.strategyPolicy!=='multi-six-volatility-v3'||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V16 GOLD CLOUD UPDATE REQUIRED.');
+     const next=await window.obsCloud.dashboard({stats:wantStats,diagnostics:wantDiagnostics,historyLimit,...(window.obsIntelligence.validId(signalId)?{signalId}:{})});
+     if(next.pilot!=='V13.1'||next.release!=='17.0'||next.assetPolicy!=='gold-only-v1'||!['multi-six-volatility-v3','quant-six-v1'].includes(next.strategyPolicy)||!Array.isArray(next.history)||!Array.isArray(next.health)||!Array.isArray(next.active)||!Number.isFinite(next.serverTime))throw Error('V17.0 GOLD CLOUD UPDATE REQUIRED.');
      if(id!==generation)return null;
-     if(!next.stats&&data?.stats){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;next.qualityStats=data.qualityStats;next.priorQualityStats=data.priorQualityStats;}if(wantStats&&next.stats)statsAt=Date.now();
+     if(!next.stats&&data?.stats&&next.strategyPolicy===data.strategyPolicy){next.stats=data.stats;next.statsByAsset=data.statsByAsset;next.strategyStats=data.strategyStats;next.qualityStats=data.qualityStats;next.priorQualityStats=data.priorQualityStats;}if(wantStats&&next.stats)statsAt=Date.now();
+     if(!wantDiagnostics&&data?.diagnostics)next.diagnostics=data.diagnostics;if(wantDiagnostics)diagnosticsAt=Date.now();
      data=next;received=Date.now();error='';paint();return next;
-   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V16 CLOUD DEPLOYMENT.';paint();}return null;}})();
+   }catch(e){if(id===generation){error='CLOUD RESULTS UNAVAILABLE. CHECK CONNECTIVITY AND V17.0 CLOUD DEPLOYMENT.';paint();}return null;}})();
    inflight=task;try{return await task;}finally{if(inflight===task)inflight=null;}
  }
  function cloudHealthy(){return fresh()&&Number.isFinite(data.meta?.last_tick)&&data.serverTime+Math.max(0,Date.now()-received)-data.meta.last_tick<=180000;}
@@ -86,7 +118,7 @@ window.obsIntelligence=Object.freeze({TRACK_RULES,recordId,validId,entryValidity
  function actionable(asset,q,preferred){
    if(asset!=='XAUUSD'||!cloudHealthy())return null;const now=Date.now();
    const pool=[...data.active];if(preferred?.sid&&data.signal?.id===preferred.sid&&!pool.some(s=>s.id===preferred.sid))pool.push(data.signal);
-   return pool.filter(s=>s.asset===asset&&data.strategyPolicy==='multi-six-volatility-v3'&&s.strategy_policy===data.strategyPolicy&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.created-a.created||b.score-a.score||a.id.localeCompare(b.id))[0]||null;
+   return pool.filter(s=>s.asset===asset&&['multi-six-volatility-v3','quant-six-v1'].includes(data.strategyPolicy)&&data.engineMode!=='SHADOW'&&s.strategy_policy===data.strategyPolicy&&s.created>=(data.modeChangedAt||0)&&s.outcome==='IN_PROGRESS'&&s.entry_state==='ACTIVE'&&s.score>=(['5m','15m'].includes(s.tf)?80:90)&&s.rr1>=1.25&&s.rr2>=1.75&&(!preferred||s.tf===preferred.tf&&(!preferred.sid||s.id===preferred.sid)&&(!preferred.action||s.action===preferred.action)&&(!preferred.candle||s.candle===preferred.candle)&&(!preferred.expiresAt||now<preferred.expiresAt))&&data.health.some(h=>h.combo===s.asset+'|'+s.tf&&h.status==='OK'&&h.action===s.action&&h.valid_until>now)&&window.obsIntelligence.entryValidity(s,q,now).state==='ACTIVE').sort((a,b)=>b.created-a.created||b.score-a.score||a.id.localeCompare(b.id))[0]||null;
  }
  async function moreHistory(){if(!fresh()||!data.historyHasMore||historyLimit>=500)return null;historyLimit=Math.min(500,historyLimit+10);return refresh({loadMore:true});}
  window.obsDashboard=Object.freeze({refresh,moreHistory,historyHasMore:()=>fresh()&&!!data.historyHasMore&&historyLimit<500,historyLimit:()=>historyLimit,activeCount:()=>fresh()?data.active.length:0,record,fresh,cloudHealthy,actionable,diagnostics,history:()=>fresh()?data.history:[],serverTime:()=>fresh()?data.serverTime:0,error:()=>error,signal:()=>fresh()?data.signal:null});

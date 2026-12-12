@@ -177,3 +177,11 @@ input,textarea,[contenteditable="true"],[contenteditable="true"] *{-webkit-user-
 #news-list .news-countdown.news-imminent{color:#ff9c9c;background:#291416;border-color:#713438}
 #news-status{font-size:10px;color:var(--muted);margin:0}
 @media(max-width:360px){.news-panel{padding:13px}.news-heading h3{font-size:13px}.period-switch button{letter-spacing:0}.news-row strong{letter-spacing:0}}
+
+/* V16.1 analysis console: compact expandable frame cards; no new navigation. */
+#analysis-console .section-title{margin-top:.8rem}
+#analysis-console .analysis-frame{margin:.5rem 0;border:1px solid rgba(223,187,102,.15);border-radius:10px;overflow:hidden;min-width:0}
+#analysis-console .analysis-frame>summary{font-size:.76rem;padding:.7rem;color:#e8c678;cursor:pointer;overflow-wrap:anywhere}
+#analysis-console .analysis-frame .strategy-row{border:0;border-top:1px solid rgba(223,187,102,.1);border-radius:0}
+#analysis-engines,#analysis-rejections,#analysis-recent{display:grid;gap:.45rem}
+#analysis-console .auto-metrics strong{font-variant-numeric:tabular-nums}
