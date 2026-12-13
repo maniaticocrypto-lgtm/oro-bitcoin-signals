@@ -36,6 +36,16 @@
  }catch{return false;}}
  // Only the non-sensitive selected tab is stored in localStorage.
  const VIEW_KEY='onyx.navigation.view.v1',views=new Set(['signals','positions','auto','history','settings']);
+ // One history entry for Auto Trader, plus at most one for the current secondary tab.
+ // This keeps Android Back predictable without trapping Back on the main screen.
+ const NAV_KEY='onyx.tab.navigation.v1';
+ function navEntry(state=window.history.state){const name=state?.[NAV_KEY];return views.has(name)?name:null;}
+ function writeNav(name,push=false){try{
+  const previous=window.history.state;
+  const next={...(previous&&typeof previous==='object'?previous:{}),[NAV_KEY]:name};
+  if(push)window.history.pushState(next,'');else window.history.replaceState(next,'');
+  return true;
+ }catch{return false;}}
  function rememberView(name){try{localStorage.setItem(VIEW_KEY,name);}catch{try{sessionStorage.setItem(VIEW_KEY,name);}catch{}}}
  function initialView(){
   const url=new URL(location.href);
@@ -43,6 +53,7 @@
   delete document.documentElement.dataset.onyxSignalLaunch;
   if(url.searchParams.has('onyxView')){url.searchParams.delete('onyxView');try{window.history.replaceState(window.history.state,'',url.href);}catch{}}
   if(alertLaunch)return 'signals';
+  const current=navEntry();if(current)return current;
   let saved;try{saved=localStorage.getItem(VIEW_KEY);}catch{try{saved=sessionStorage.getItem(VIEW_KEY);}catch{}}
   return views.has(saved)?saved:'signals';
  }
@@ -56,7 +67,32 @@
  function broadcastLock(){try{authChannel?.postMessage('lock');}catch{}}
  const write=(id,value)=>$(id).textContent=String(value), money=(v,c)=>Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+c:'--';
  function color(id,v){$(id).classList.toggle('buy',v>0);$(id).classList.toggle('sell',v<0);}
- function select(name,startup=false){if(!views.has(name))return;view=name;rememberView(name);document.querySelectorAll('.v14-view').forEach(e=>e.hidden=e.id!=='view-'+name);document.querySelectorAll('.v14-nav button').forEach(e=>e.setAttribute('aria-pressed',String(e.dataset.view===name)));if(!startup){window.scrollTo(0,0);if(name!=='signals'&&owner)refresh();}window.dispatchEvent(new Event('onyx-view-change'));}
+ function renderView(name,startup=false){if(!views.has(name))return;view=name;rememberView(name);document.querySelectorAll('.v14-view').forEach(e=>e.hidden=e.id!=='view-'+name);document.querySelectorAll('.v14-nav button').forEach(e=>e.setAttribute('aria-pressed',String(e.dataset.view===name)));if(!startup){window.scrollTo(0,0);if(name!=='signals'&&owner)refresh();}window.dispatchEvent(new Event('onyx-view-change'));}
+ let returningHome=false,queuedView=null;
+ function select(name,startup=false){
+  if(!views.has(name))return;
+  if(returningHome){queuedView=name;return;}
+  let current=navEntry();
+  if(!current&&writeNav('auto'))current='auto';
+  if(name==='auto'&&current&&current!=='auto'){
+   // Consume the secondary entry instead of adding a new Auto Trader entry.
+   returningHome=true;
+   try{window.history.back();return;}catch{returningHome=false;}
+  }
+  if(name!=='auto'&&current&&current!==name)writeNav(name,current==='auto');
+  renderView(name,startup);
+ }
+ window.addEventListener('popstate',event=>{
+  const name=navEntry(event.state),queued=queuedView;returningHome=false;queuedView=null;
+  if(!name)return; // Normal browser Back/Forward outside the ONYX tab stack.
+  if(name!==view){
+   // A navigation must never confirm a pending trade authorization or reset.
+   pending=null;resetPending=null;
+   document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  }
+  renderView(name);
+  if(queued&&queued!==name)select(queued);
+ });
  document.querySelectorAll('.v14-nav button').forEach(b=>b.addEventListener('click',()=>select(b.dataset.view)));
  async function rpc(path,data){if(!owner)throw Error('UNLOCK IN SETTINGS');const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),10000);try{const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+owner},body:JSON.stringify(data),cache:'no-store',redirect:'error',credentials:'omit',signal:ctrl.signal});let j;try{j=await r.json();}catch{const e=Error('INVALID CLOUD RESPONSE');e.status=r.status;throw e;}if(!r.ok||!j.ok){const e=Error(j.error||'REQUEST FAILED');e.status=r.status;throw e;}return j;}finally{clearTimeout(t);}}
  // Read-only cloud history is authorized independently of notification pairing.
